@@ -497,6 +497,8 @@ impl Item {
 }
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct Chunk {
+    #[serde(default)]
+    pub focus: String,
     pub profile: Option<Person>,
     #[serde(default)]
     pub members: std::collections::HashMap<String, String>,
@@ -505,7 +507,9 @@ pub struct Chunk {
     pub fetched: i64,
 }
 impl Chunk {
-    pub fn merge(&mut self, more: Self) {
+    /// Return the number of evicted rows so the reader's visible position
+    /// can be adjusted by their measured heights. Keep paging after 120.
+    pub fn merge(&mut self, more: Self) -> usize {
         let mut existing = self
             .rows
             .iter()
@@ -519,10 +523,19 @@ impl Chunk {
                 .filter(|row| existing.insert(row.key().to_owned())),
         );
         self.cursor = if end { String::new() } else { more.cursor };
-        if self.rows.len() >= MAX_ROWS {
-            self.rows.truncate(MAX_ROWS);
-            self.cursor.clear()
+        let dropped = self.rows.len().saturating_sub(MAX_ROWS);
+        if dropped > 0 {
+            self.rows.drain(..dropped);
+            if !self.members.is_empty() {
+                let keep = self
+                    .rows
+                    .iter()
+                    .map(Item::key)
+                    .collect::<std::collections::HashSet<_>>();
+                self.members.retain(|id, _| keep.contains(id.as_str()))
+            }
         }
+        dropped
     }
 }
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,0 +1,6 @@
+*.sh text eol=lf
+*.rs text eol=lf
+*.py text eol=lf
+*.ufz binary
+*.cmd text eol=crlf
+*.png binary

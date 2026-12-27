@@ -11,6 +11,31 @@ impl Api<'_> {
         if !cursor.is_empty() && !stream.pageable() {
             return Err(INVALID);
         }
+        // A shared link may address a record by handle. Resolve it through
+        // the configured service before sending a record URI to AppView.
+        let resolved;
+        let stream = match stream {
+            Thread(uri) | List(uri) | Starter(uri) | Home(uri)
+                if uri.starts_with("at://") && !uri.starts_with("at://did:") =>
+            {
+                let (actor, path) = uri[5..].split_once('/').ok_or(INVALID)?;
+                let name = crate::auth::handle(actor)?;
+                let owner = self.profile(&name)?;
+                let did = owner.did;
+                if !did.starts_with("did:") || did.contains('/') {
+                    return Err(INVALID);
+                }
+                let canonical = format!("at://{did}/{path}");
+                resolved = match stream {
+                    Thread(_) => Thread(canonical),
+                    List(_) => List(canonical),
+                    Starter(_) => Starter(canonical),
+                    _ => Home(canonical),
+                };
+                &resolved
+            }
+            _ => stream,
+        };
         let limit = PAGE.to_string();
         let mut args = vec![("limit", limit.as_str())];
         if !cursor.is_empty() {

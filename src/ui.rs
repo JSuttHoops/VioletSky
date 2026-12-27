@@ -10,11 +10,14 @@ use crate::{
 mod editor;
 mod feed;
 mod icons;
+mod inline;
 mod login;
 mod media;
 mod menus;
+mod motion;
 mod panels;
 mod text;
+mod video;
 mod views;
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -66,6 +69,8 @@ impl Palette {
     }
 }
 pub struct Ui {
+    anim: motion::Motion,
+    videos: inline::Cards,
     pub d: Draw,
     pub images: Images,
     p: Palette,
@@ -82,6 +87,8 @@ impl Default for Ui {
 impl Ui {
     pub fn new() -> Self {
         Self {
+            anim: motion::Motion::default(),
+            videos: Default::default(),
             d: Draw::new(),
             images: Images::default(),
             p: Palette::get(0),
@@ -101,10 +108,20 @@ impl Ui {
             2 => 36,
             _ => 31,
         };
+        self.videos = Default::default();
+        self.begin_transition(a);
+        a.video_dirty = false;
+        a.dirty = false;
         self.images.begin();
         self.d.reset();
         self.d.px.fill(self.p.bg);
         self.d.rails.begin(self.now, !self.reduce);
+        if a.gate.is_none() && a.sheet == Some(Sheet::Video) {
+            if let Some(player) = &a.player {
+                self.video(&player.view, a.scrub);
+                return;
+            }
+        }
         if let Some(gate) = a.gate {
             self.login(a, gate)
         } else {
@@ -113,6 +130,7 @@ impl Ui {
                 _ => self.local_view(a),
             }
         }
+        a.visible_clip(self.videos.take());
         if let Some(sheet) = &a.sheet {
             self.panel(a, sheet)
         }
@@ -129,8 +147,8 @@ impl Ui {
             let short = self.d.fit_text(message, Strong, 25, w - 38);
             self.d.center(360, y, &short, Strong, 25, self.p.bg);
         }
+        self.anim.paint(&mut self.d, self.now);
         self.images.run();
-        a.dirty = false;
     }
     fn icon(&mut self, name: &str, x: i32, y: i32, size: i32, c: Color) {
         let strokes = icons::strokes(name);
@@ -148,7 +166,7 @@ impl Ui {
                 y as f32 + (b as f32 - 120.) * scale,
             )
         };
-        for p in strokes.chunks_exact(4) {
+        for p in strokes.as_chunks::<4>().0 {
             self.d.stroke(
                 pt(p[0], p[1]),
                 pt(p[2], p[3]),
@@ -170,11 +188,19 @@ impl Ui {
     fn rule(&mut self, x: i32, y: i32) {
         self.d.fill(R(x, y, 720 - x, 1), self.p.line)
     }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Keep the text primitives consistent with the positional drawing API"
+    )]
     fn fit(&mut self, x: i32, y: i32, text: &str, f: Face, size: i32, width: i32, c: Color) -> i32 {
         let label = self.d.fit_text(text, f, size, width.max(1));
         self.d.label(x, y, &label, f, size, c);
         self.d.width(&label, f, size)
     }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Match the left aligned text primitive"
+    )]
     fn center_fit(&mut self, x: i32, y: i32, text: &str, f: Face, size: i32, width: i32, c: Color) {
         let label = self.d.fit_text(text, f, size, width);
         self.d.center(x, y, &label, f, size, c)

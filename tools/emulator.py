@@ -23,6 +23,9 @@ def install(path):
     if receipt.get("name") != NAME or receipt.get("bytes") != len(program):
         raise RuntimeError("The installation receipt did not match the build.")
     print(json.dumps(receipt))
+    if receipt.get("persisted") is False:
+        print("VioletOS loaded this install into memory only. Check guest storage "
+              "before relying on saved settings or using a live account.", file=sys.stderr)
     run_app(NAME)
 
 

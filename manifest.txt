@@ -1,3 +1,3 @@
-caps: net camera
-why: Connect to Bluesky and take pictures when you attach a photo to a post.
+caps: net camera audio-out
+why: Connect to Bluesky, take photos for posts and play audio when you unmute a video.
 serve: apps

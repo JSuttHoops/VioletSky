@@ -133,6 +133,10 @@ pub fn run() -> io::Result<()> {
                         return Ok(());
                     }
                     FOCUS_LOST | LOW_MEMORY => {
+                        if e.value == LOW_MEMORY {
+                            a.stop_video();
+                            a.autoplay_suspended = true;
+                        }
                         if e.value == FOCUS_LOST {
                             focused = false;
                             a.background()
@@ -142,6 +146,7 @@ pub fn run() -> io::Result<()> {
                         fonts = None;
                         gesture = Gesture::default();
                         ui.images.trim(0);
+                        ui.discard_frames();
                         ui.d.trim();
                         a.dirty = true
                     }
@@ -178,6 +183,7 @@ pub fn run() -> io::Result<()> {
         }
         if a.forget_media {
             ui.images.trim(0);
+            ui.discard_frames();
             a.forget_media = false
         }
         if ui.images.poll() {
@@ -202,9 +208,10 @@ pub fn run() -> io::Result<()> {
             } else {
                 a.keys_top = 1520
             }
-            moving |= gesture.moving() || ui.d.rails.moving();
-            let loading =
-                matches!(a.gate, Some(Gate::Loading | Gate::Waiting | Gate::Welcome)) || a.busy();
+            moving |= gesture.moving() || ui.moving();
+            let loading = matches!(a.gate, Some(Gate::Loading | Gate::Waiting | Gate::Welcome))
+                || a.busy()
+                || a.player.as_ref().is_some_and(|p| p.view.buffering);
             let frame = if a.browser.is_some() {
                 500
             } else if matches!(a.gate, Some(Gate::Welcome)) {
@@ -212,7 +219,26 @@ pub fn run() -> io::Result<()> {
             } else {
                 60
             };
-            if a.dirty || moving || loading && now.saturating_sub(last) >= frame {
+            // Video-only updates do not need to lay out every post again.
+            let region = if a.video_dirty && !a.dirty && !moving && gesture.pull == 0 && !loading {
+                ui.update_movie(&a)
+            } else {
+                None
+            };
+            if let Some(r) = region {
+                for y in r.1..r.bottom() {
+                    let first = (y * 720 + r.0) as usize;
+                    let range = first..first + r.2 as usize;
+                    canvas.px[range.clone()].copy_from_slice(&ui.d.px[range])
+                }
+                screen.show(&canvas, violet::Rect::new(r.0, r.1, r.right(), r.bottom()));
+                last = start.elapsed().as_millis() as u64;
+                a.video_dirty = false;
+            } else if a.dirty
+                || a.video_dirty
+                || moving
+                || loading && now.saturating_sub(last) >= frame
+            {
                 ui.paint(&mut a);
                 if gesture.pull > 0 {
                     ui.pull(&a, gesture.pull)
@@ -228,8 +254,8 @@ pub fn run() -> io::Result<()> {
                 }
                 screen.show_all(&canvas);
                 last = start.elapsed().as_millis() as u64;
-                ui.d.rails.presented(now, last);
-                moving |= ui.d.rails.moving();
+                ui.presented(now, last);
+                moving |= ui.moving();
                 if !ready && a.gate != Some(Gate::Loading) {
                     violet::log("VioletSky ready");
                     #[cfg(feature = "emulator-tests")]
@@ -244,11 +270,20 @@ pub fn run() -> io::Result<()> {
         }
         let wait = if !focused {
             300
-        } else if moving {
+        } else if moving
+            || a.player
+                .as_ref()
+                .is_some_and(|p| p.view.playing || p.view.buffering)
+        {
             12
         } else if a.view().page == crate::app::Page::Camera {
             32
-        } else if a.busy() || ui.images.busy() || keys.is_some() || a.gate == Some(Gate::Welcome) {
+        } else if a.pending_clip.is_some()
+            || a.busy()
+            || ui.images.busy()
+            || keys.is_some()
+            || a.gate == Some(Gate::Welcome)
+        {
             40
         } else {
             210

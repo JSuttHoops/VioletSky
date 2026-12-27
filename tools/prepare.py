@@ -12,7 +12,7 @@ SDK = BUILD / "sdk"
 REF = "f463ad0a553aa2a6525db57d155348500a086d3d"
 SOURCE = "https://github.com/Immortal-Protocols/VioletOS.git"
 FILES = ["apps/lib/violet", "targets/moto-g-pure/credential.rs", "LICENSE"]
-TOOLS = ["tools/relro_seal.rs", "tools/elf_check.py"]
+TOOLS = ["tools/relro_seal.rs", "tools/elf_check.py", "apps/open/ladybird/src/ffshim.c"]
 
 
 def git(repo, *args):
@@ -53,8 +53,8 @@ def sdk():
         with tarfile.open(archive) as files:
             files.extractall(stage / "sdk", filter="data")
         if SDK.exists():
-            (SDK / "tools").mkdir(exist_ok=True)
             for item in TOOLS:
+                (SDK / item).parent.mkdir(exist_ok=True, parents=True)
                 (stage / "sdk" / item).replace(SDK / item)
         else:
             (stage / "sdk/.revision").write_text(REF)

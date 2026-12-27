@@ -1,4 +1,5 @@
-//! One restricted HTTP boundary. No redirects, ambient proxies, cookies or body logs.
+//! One restricted HTTP boundary. No ambient proxies, cookies or body logs.
+//! Only anonymous video reads can take the CDN hop. Never forward headers.
 use serde_json::Value;
 use std::{sync::OnceLock, time::Duration};
 use url::Url;
@@ -166,13 +167,60 @@ pub fn pds(origin: &str) -> bool {
                 .is_some_and(|d| d.ends_with(".host.bsky.network"))
     })
 }
+pub(crate) fn video_host(u: &Url) -> bool {
+    matches!(
+        u.domain(),
+        Some("video.bsky.app" | "video.cdn.bsky.app" | "av-cdn.bsky.app")
+    )
+}
 pub fn media_url(url: &str) -> bool {
     checked_url(url).is_ok_and(|u| {
-        matches!(
-            u.domain(),
-            Some("cdn.bsky.app" | "video.bsky.app" | "av-cdn.bsky.app" | "cdn.bsky.social")
-        )
+        video_host(&u) || matches!(u.domain(), Some("cdn.bsky.app" | "cdn.bsky.social"))
     })
+}
+fn video_redirect(from: &Url, location: &str) -> Result<Url> {
+    if !video_host(from)
+        || location.is_empty()
+        || location.len() > 8192
+        || location.contains('\\')
+        || location.chars().any(char::is_control)
+    {
+        return Err(INVALID);
+    }
+    let dest = checked_url(from.join(location).map_err(|_| INVALID)?.as_str())?;
+    if !matches!(
+        dest.domain(),
+        Some("video.cdn.bsky.app" | "av-cdn.bsky.app")
+    ) {
+        return Err(INVALID);
+    }
+    Ok(dest)
+}
+
+/// On VioletOS the first internet socket waits for the system permission
+/// sheet. Keep the user's decision time outside HTTP connection deadlines.
+/// This socket never connects, binds, sends credentials or transmits data.
+#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+fn request_network_once() -> Result<()> {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    static READY: OnceLock<()> = OnceLock::new();
+    if READY.get().is_some() {
+        return Ok(());
+    }
+    // SAFETY: socket has no pointer arguments and returns a new descriptor
+    // on success. Ownership transfers exactly once before we drop it.
+    let raw = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0) };
+    if raw < 0 {
+        return if std::io::Error::last_os_error().kind() == std::io::ErrorKind::PermissionDenied {
+            Err(Error("Allow internet access for VioletSky in VioletOS."))
+        } else {
+            Err(NETWORK)
+        };
+    }
+    // SAFETY: raw is a valid, uniquely owned descriptor from socket above.
+    drop(unsafe { OwnedFd::from_raw_fd(raw) });
+    let _ = READY.set(());
+    Ok(())
 }
 
 impl Transport for Https {
@@ -194,6 +242,9 @@ impl Transport for Https {
         {
             return Err(INVALID);
         }
+        #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+        request_network_once()?;
+        let anonymous_video = r.payload.is_none() && r.headers.is_empty() && video_host(&parsed);
         let mut response = if let Some((mime, bytes)) = r.payload {
             let mut request = agent().post(r.url).header("Content-Type", mime);
             for (k, v) in r.headers {
@@ -208,6 +259,22 @@ impl Transport for Https {
             request.call()
         }
         .map_err(|_| NETWORK)?;
+        if anonymous_video && matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+            let destination = video_redirect(
+                &parsed,
+                response
+                    .headers()
+                    .get("Location")
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or(INVALID)?,
+            )?;
+            drop(response);
+            // Exactly one new GET. A second redirect is returned as a non-2xx reply.
+            response = agent()
+                .get(destination.as_str())
+                .call()
+                .map_err(|_| NETWORK)?;
+        }
         let status = response.status().as_u16();
         let nonce = response
             .headers()
@@ -247,6 +314,25 @@ mod tests {
         assert!(media_url("https://cdn.bsky.app/img/a.jpg"));
         assert!(!media_url("https://cdn.bsky.app@example.net/a"));
         assert!(!media_url("https://127.0.0.1/clip"));
+    }
+    #[test]
+    fn only_video_can_redirect_to_an_explicit_https_cdn() {
+        let from = checked_url("https://video.bsky.app/watch/clip/0.ts").unwrap();
+        let target = "https://video.cdn.bsky.app/clip/0.ts?test=1";
+        assert_eq!(video_redirect(&from, target).unwrap().as_str(), target);
+        assert!(video_redirect(&checked_url(ISSUER).unwrap(), target).is_err());
+        for bad in [
+            "https://video.cdn.bsky.app.example/clip",
+            "https://bsky.social/",
+            "//127.0.0.1/test",
+            "http://video.cdn.bsky.app/test",
+            "https://someone@video.cdn.bsky.app/test",
+            "https://video.cdn.bsky.app:444/test",
+            "//evil.example",
+            "",
+        ] {
+            assert!(video_redirect(&from, bad).is_err())
+        }
     }
     #[test]
     fn errors_cannot_echo_private_text() {

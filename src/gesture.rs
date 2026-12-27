@@ -58,14 +58,46 @@ impl Gesture {
             return None;
         }
         let (x0, y0, act) = self.down.as_ref()?;
+        if matches!(act, Action::Video(crate::video::Control::Seek(_))) {
+            let value = crate::video::slider(x);
+            a.dirty = true;
+            a.scrub = Some(value);
+            if kind == 3 {
+                self.down = None;
+                return Some(Action::Video(crate::video::Control::Seek(value)));
+            }
+            return None;
+        }
         let dx = x - *x0;
         let dy = y - *y0;
+        // Keep a vertical swipe over the progress line available to the
+        // feed. A horizontal drag or a tap on the line seeks in place.
+        if let Action::Scrub(left, w) = *act {
+            let horizontal =
+                a.scrub.is_some() || !self.drag && dx.abs() > 18 && dx.abs() > dy.abs();
+            if horizontal || (!self.drag && kind == 3 && dy.abs() <= 18) {
+                let value = (((x - left).clamp(0, w) * 1000 + w / 2) / w.max(1)) as u16;
+                a.scrub = Some(value);
+                a.dirty = true;
+                if kind == 3 {
+                    self.down = None;
+                    return Some(Action::Video(crate::video::Control::Seek(value)));
+                }
+                return None;
+            }
+        }
         if dx.abs() > 18 || dy.abs() > 18 {
             self.drag = true
         }
         if self.drag && dy.abs() > dx.abs() && a.gate.is_none() && a.sheet.is_none() {
             let delta = self.last_y - y;
-            if a.view().y == 0 && dy > 0 {
+            if a.view().y == 0
+                && dy > 0
+                && !matches!(
+                    a.view().page,
+                    Page::Stream(crate::model::Stream::Messages(_))
+                )
+            {
                 self.pull = dy.min(210);
                 a.dirty = true
             }
@@ -80,14 +112,23 @@ impl Gesture {
         if kind != 3 {
             return None;
         }
+        // A refresh can move a card between touch-down and touch-up.
+        if !self.drag
+            && matches!(act, Action::Play(_) | Action::Expand(_) | Action::Video(_))
+            && d.at(*x0, *y0).as_ref() != Some(act)
+        {
+            self.down = None;
+            return None;
+        }
         let mut action = act.clone();
         let edge = *x0 < 65;
+        let timeline = matches!(act, Action::Scrub(..));
         self.down = None;
         if self.drag {
             action = Action::None;
             if dy.abs() > dx.abs() && dy > 118 && a.sheet.is_some() {
                 action = Action::Close
-            } else if dx.abs() > 110 && dx.abs() > dy.abs() * 3 / 2 {
+            } else if dx.abs() > 110 && dx.abs() > dy.abs() * 3 / 2 && !timeline {
                 if let Some(Sheet::Photo(photos, i)) = &a.sheet {
                     let k = (*i as i32 + if dx > 0 { -1 } else { 1 })
                         .clamp(0, photos.len().saturating_sub(1) as i32);
@@ -130,5 +171,36 @@ impl Gesture {
         }
         self.velocity = 0.;
         Some(action)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::draw::R;
+    use crate::video::Control;
+
+    #[test]
+    fn feed_scrub_locks_the_first_drag_axis() {
+        let mut d = Draw::new();
+        d.hit(R(125, 870, 560, 44), Action::Scrub(140, 520));
+        let mut a = App::new();
+        a.gate = None;
+        a.view_mut().extent = 1800;
+        let mut g = Gesture::default();
+        let mut touch = |kind, x, y, ms: u64| g.touch(&mut a, &d, kind, x, y, ms * 1000);
+        assert_eq!(touch(1, 205, 890, 1), None);
+        assert_eq!(touch(2, 214, 790, 100), None);
+        assert_eq!(touch(3, 480, 811, 200), None);
+        assert_eq!(a.view().y, 100);
+        assert_eq!(a.scrub, None);
+        assert_eq!(g.touch(&mut a, &d, 1, 200, 900, 301_000), None);
+        g.touch(&mut a, &d, 2, 309, 900, 350_000);
+        assert!(a.scrub.is_some());
+        assert_eq!(
+            g.touch(&mut a, &d, 3, 400, 700, 401_000),
+            Some(Action::Video(Control::Seek(500)))
+        );
+        assert_eq!(a.view().y, 100);
     }
 }

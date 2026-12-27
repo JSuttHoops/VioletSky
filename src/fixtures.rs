@@ -104,6 +104,11 @@ impl Transport for Demo {
                 {
                     let mut p = post();
                     p["record"]["text"] = json!(body);
+                    if matches!(i, 1 | 2) {
+                        let mode = if i == 1 { "mpegts" } else { "fmp4" };
+                        p["record"]["text"] = json!(format!("Motion study · {mode}"));
+                        p["embed"] = json!({"$type":"app.bsky.embed.video#view","playlist":format!("https://video.bsky.app/test/{mode}/index.m3u8"),"aspectRatio":{"width":16,"height":9},"alt":"Moving color bars for the offline player test."});
+                    }
                     if i > 0 {
                         p["uri"] = json!(format!("{URI}{i}"))
                     }

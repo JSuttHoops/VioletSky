@@ -6,12 +6,22 @@ impl Ui {
         let h = if n > 1 {
             w * 2 / 3
         } else if one.width > 0 && one.height > 0 {
-            (one.height as i64 * w as i64 / one.width as i64).clamp(w as i64 / 2, w as i64 * 5 / 4)
-                as i32
+            (one.height as i64 * w as i64 / one.width as i64).clamp(
+                w as i64 / 2,
+                if p.video.is_empty() {
+                    w as i64 * 5 / 4
+                } else {
+                    w as i64 * 3 / 2
+                },
+            ) as i32
         } else {
             w * 9 / 16
         };
         if y + h <= self.d.clip.1 || y >= self.d.clip.bottom() {
+            return y + h;
+        }
+        if !p.video.is_empty() {
+            self.video_card(a, p, R(x, y, w, h), 22, &p.id.uri);
             return y + h;
         }
         for (i, photo) in p.images.iter().take(4).enumerate() {
@@ -42,13 +52,7 @@ impl Ui {
             } else {
                 self.icon("image", r.cx(), r.cy(), 44, self.p.muted)
             }
-            if p.video.is_empty() {
-                self.d.hit(r, A::sheet(Sheet::Photo(p.images.clone(), i)))
-            } else {
-                self.d.circle(r.cx(), r.cy(), 48, 0xa0111118);
-                self.icon("play", r.cx() + 3, r.cy(), 46, WHITE);
-                self.d.hit(r, A::sheet(Sheet::Link(p.id.link())))
-            }
+            self.d.hit(r, A::sheet(Sheet::Photo(p.images.clone(), i)));
             if !photo.alt.is_empty() {
                 let pill = R(r.0 + 12, r.bottom() - 50, 70, 39);
                 self.d.round(pill, 12, 0xc8151519);
@@ -56,13 +60,24 @@ impl Ui {
                     .center(pill.cx(), pill.cy(), "ALT", Strong, 21, WHITE);
                 self.d.hit(
                     R(pill.0 - 10, pill.1 - 15, 105, 68),
-                    A::sheet(Sheet::Text("Image description".into(), photo.alt.clone())),
+                    A::Push(Page::Description(
+                        "Image description".into(),
+                        photo.alt.clone(),
+                    )),
                 )
             }
         }
         y + h
     }
-    pub(super) fn quote(&mut self, q: &Post, x: i32, y: i32, w: i32) -> i32 {
+    pub(super) fn quote(
+        &mut self,
+        a: &App,
+        parent: &Post,
+        q: &Post,
+        x: i32,
+        y: i32,
+        w: i32,
+    ) -> i32 {
         let at = self.d.hits.len();
         self.portrait(&q.author, x + 43, y + 44, 24);
         let n = self.fit(
@@ -86,7 +101,11 @@ impl Ui {
             );
         }
         let mut end = self.lines(x + 20, y + 84, w - 40, &q.body, 27, self.p.fg, 6);
-        if let Some(im) = q.images.first() {
+        if !q.video.is_empty() {
+            let rect = R(x + 16, end + 16, w - 32, (w - 32) * 9 / 16);
+            self.video_card(a, q, rect, 14, &parent.id.uri);
+            end = rect.bottom()
+        } else if let Some(im) = q.images.first() {
             if end + 225 > self.d.clip.1 && end < self.d.clip.bottom() {
                 let r = R(x + 16, end + 16, w - 32, 205);
                 self.d.round(r, 14, self.p.surface);

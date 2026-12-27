@@ -27,6 +27,8 @@ pub struct Settings {
     pub text_size: u8,
     pub reduced: bool,
     pub data_saver: bool,
+    // The zero value also enables inline playback for existing saved settings.
+    pub disable_autoplay: bool,
     pub quiet: bool,
     pub words: Vec<String>,
     pub local_feeds: Vec<Feed>,
@@ -35,6 +37,32 @@ pub struct Settings {
     pub hide_replies: bool,
     pub hide_reposts: bool,
 }
+impl Settings {
+    // Only these two non-identifying switches may outlive a temporary
+    // sign-in. Never serialize the account or its feed choices here.
+    fn media_defaults(store: &Store) -> Self {
+        let (disable_autoplay, data_saver) = match store::read(&store.file("playback"), 2) {
+            Ok(None) => (false, false),
+            Ok(Some(bytes)) if matches!(bytes.as_slice(), [0..=1, 0..=1]) => {
+                (bytes[0] == 1, bytes[1] == 1)
+            }
+            // Honor a possible opt-out if the saved value is unreadable.
+            _ => (true, true),
+        };
+        Self {
+            disable_autoplay,
+            data_saver,
+            ..Self::default()
+        }
+    }
+    fn media_flags(&self) -> [u8; 2] {
+        [u8::from(self.disable_autoplay), u8::from(self.data_saver)]
+    }
+    fn save_media_defaults(&self, store: &Store) -> Result<()> {
+        store::replace(&store.file("playback"), &self.media_flags()).map_err(|_| STORAGE)
+    }
+}
+
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct User {
@@ -316,6 +344,8 @@ impl<T: Transport> Agent<T> {
             user.settings = old.user.settings;
         } else if self.accounts.entries.len() >= 5 {
             return Err(Error("Sign out of an account before adding another."));
+        } else {
+            user.settings = Settings::media_defaults(&self.store);
         }
         self.accounts.entries.insert(0, Login { session, user });
         self.accounts.active = 0;
@@ -480,8 +510,24 @@ impl<T: Transport> Agent<T> {
                 Ok(Event::Changed(Box::new(updated)))
             }
             Job::Settings(settings) => {
-                self.active_mut()?.user.settings = *settings;
-                self.persist()?;
+                let temporary = self.store.mode == Mode::Memory;
+                let old = &mut self.active_mut()?.user.settings;
+                let changed = old.media_flags() != settings.media_flags();
+                *old = *settings;
+                let saved = if temporary && changed {
+                    self.active()
+                        .ok_or(SIGN_IN)?
+                        .user
+                        .settings
+                        .save_media_defaults(&self.store)
+                } else {
+                    self.persist()
+                };
+                if saved.is_err() {
+                    return Ok(Event::Warning(Error(
+                        "Settings may reset. Storage is unavailable.",
+                    )));
+                }
                 Ok(Event::Saved(self.store.mode))
             }
             Job::Page(feed, cursor) => {
@@ -596,5 +642,71 @@ impl<T: Transport> Agent<T> {
             let _ = self.store.remove("return");
         }
         pending.finish(&self.wire, &path?)
+    }
+}
+
+#[cfg(test)]
+mod preference_tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_settings_write_is_visible_and_preserves_the_running_choice() {
+        let dir = std::env::temp_dir().join(format!(
+            "sky-missing-{}-{}",
+            std::process::id(),
+            crate::epoch()
+        ));
+        assert!(!dir.exists());
+        let mut agent = Agent {
+            store: Store::new(dir),
+            accounts: Accounts::default(),
+            wire: crate::fixtures::Demo::default(),
+        };
+        agent.run(Job::Boot, |_| {}).unwrap();
+        agent
+            .run(
+                Job::Password {
+                    handle: "sky.example".into(),
+                    pass: Zeroizing::new("fixture".into()),
+                    factor: Zeroizing::default(),
+                    chat: false,
+                },
+                |_| {},
+            )
+            .unwrap();
+        let settings = Settings {
+            disable_autoplay: true,
+            ..Settings::default()
+        };
+        let saved = agent
+            .run(Job::Settings(Box::new(settings)), |_| {})
+            .unwrap();
+        assert!(matches!(saved, Event::Warning(_)));
+        assert!(agent.active().unwrap().user.settings.disable_autoplay);
+    }
+
+    #[test]
+    fn temporary_logins_keep_only_the_two_anonymous_playback_flags() {
+        let path = std::env::temp_dir().join(format!(
+            "sky-media-{}-{}",
+            std::process::id(),
+            crate::epoch()
+        ));
+        std::fs::create_dir(&path).unwrap();
+        let store = Store::new(&path);
+        let mut settings = Settings::media_defaults(&store);
+        assert_eq!(settings.media_flags(), [0, 0]);
+        settings.disable_autoplay = true;
+        settings.words.push("private".into());
+        settings.save_media_defaults(&store).unwrap();
+        let fresh = Store::new(&path);
+        let file = fresh.file("playback");
+        assert_eq!(std::fs::read(&file).unwrap(), [1, 0]);
+        let restored = Settings::media_defaults(&fresh);
+        assert!(restored.disable_autoplay && restored.words.is_empty());
+        store::replace(&file, &[2]).unwrap();
+        assert_eq!(Settings::media_defaults(&fresh).media_flags(), [1, 1]);
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(&path).unwrap();
     }
 }

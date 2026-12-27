@@ -130,25 +130,45 @@ impl Ui {
         };
         let bottom = if chat { bottom - 106 } else { bottom };
         self.d.clip = R(0, top, 720, (bottom - top).max(0));
+        let mut heights = std::mem::take(&mut a.view_mut().heights);
         let v = a.view();
+        if v.measured_size != self.sz {
+            heights.clear()
+        }
+        heights.resize(v.content.rows.len(), -1);
+        let mut jump = None;
         let mut y = top - v.y;
         if let Some(profile) = &v.content.profile {
             y = self.profile_header(a, profile, y, &s)
         }
         let focus = if let Stream::Thread(id) = &s {
-            Some(id.as_str())
+            Some(if v.content.focus.is_empty() {
+                id.as_str()
+            } else {
+                v.content.focus.as_str()
+            })
         } else {
             None
         };
         let chat_height = if chat {
-            self.messages(a, top, bottom)
+            self.messages(a, top, bottom, &mut heights)
         } else {
             0
         };
         if !chat {
             for (i, row) in v.content.rows.iter().enumerate() {
-                if y > bottom + 40 {
-                    y += 210;
+                if v.jump_to_post && focus == Some(row.key()) {
+                    jump = Some((y - top).max(0))
+                }
+                let height = heights[i];
+                // Measure rows above the viewport only once. Continue to the
+                // focused post on the first layout of a long reply chain.
+                if height >= 0 && y + height <= top {
+                    y += height;
+                    continue;
+                }
+                if y > bottom + 40 && (!v.jump_to_post || jump.is_some()) {
+                    y += if height >= 0 { height } else { 210 };
                     continue;
                 }
                 let hit = self.d.hits.len();
@@ -157,7 +177,8 @@ impl Ui {
                     Item::Post(post) => self.post(a, i, post, y, focus == Some(&post.id.uri)),
                     _ => self.row(a, i, row, y),
                 };
-                if y > top && start < bottom {
+                heights[i] = (y - start).max(0);
+                if y > top && y > start && start < bottom {
                     self.d.hits.insert(
                         hit,
                         (
@@ -201,15 +222,41 @@ impl Ui {
             y += 155;
         }
         self.d.clip = SCREEN;
+        let has_fresh = v.fresh.is_some();
+        let trimmed = v.trimmed;
+        a.view_mut().heights = heights;
+        a.view_mut().measured_size = self.sz;
+        a.view_mut().jump_to_post = false;
         a.view_mut().extent = if chat {
             chat_height
         } else {
             (y + a.view().y + 36 - bottom).max(0)
         };
         let max = a.view().extent;
+        if let Some(offset) = jump {
+            let target = offset.min(max);
+            if a.view().y != target {
+                a.view_mut().y = target;
+                a.dirty = true
+            }
+        }
         if a.view().y > max {
             a.view_mut().y = max;
             a.dirty = true
+        }
+        if (has_fresh || (trimmed && a.view().y <= 24)) && a.sheet.is_none() && a.field.is_none() {
+            let label = if chat {
+                "Latest messages"
+            } else if matches!(s, Stream::Home(_)) {
+                "Latest posts"
+            } else {
+                "Back to latest"
+            };
+            let r = R::mid(360, if chat { bottom - 70 } else { top + 54 }, 300, 69);
+            self.d.shadow(r, 34, 6, 0x25121b28);
+            self.d.round(r, 34, self.p.accent);
+            self.d.center(360, r.1 + 34, label, Strong, 26, self.p.on);
+            self.d.hit(r, A::Refresh);
         }
         if chat {
             self.chat_field(a, bottom);
@@ -217,15 +264,17 @@ impl Ui {
         }
         if a.field.is_none() {
             self.nav(a);
-            if !matches!(
-                s,
-                Stream::Explore
-                    | Stream::Search(..)
-                    | Stream::Followers(_)
-                    | Stream::Following(_)
-                    | Stream::Mutes
-                    | Stream::Blocks
-            ) {
+            if !self.videos.under_compose_button()
+                && !matches!(
+                    s,
+                    Stream::Explore
+                        | Stream::Search(..)
+                        | Stream::Followers(_)
+                        | Stream::Following(_)
+                        | Stream::Mutes
+                        | Stream::Blocks
+                )
+            {
                 let talk = matches!(s, Stream::Inbox(_));
                 let radius = if !self.reduce && matches!(a.pulse, Some((A::NewPost, _))) {
                     49
@@ -380,7 +429,7 @@ impl Ui {
                 y = self.media(a, post, x, y + 18, w)
             }
             if let Some(q) = &post.quote {
-                y = self.quote(q, x, y + 16, w)
+                y = self.quote(a, post, q, x, y + 16, w)
             }
             if let Some(c) = &post.card {
                 y = self.link_card(c, x, y + 15, w)

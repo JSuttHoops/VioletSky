@@ -31,15 +31,28 @@ def packet():
     if len(url) > 8192 or any(ord(c) < 33 or ord(c) > 126 for c in url):
         raise ValueError("Invalid authorization request.")
     parsed = urlsplit(url)
-    query = parse_qs(parsed.query)
+    query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
     if (parsed.scheme, parsed.netloc, parsed.path, parsed.fragment) != (
         "https", "bsky.social", "/oauth/authorize", ""
     ) or set(query) != {"client_id", "request_uri"} or not query["client_id"][0].startswith("http://localhost?"):
         raise ValueError("Unexpected authorization server.")
+    if len(query["client_id"]) != 1 or len(query["request_uri"]) != 1 or not query["request_uri"][0]:
+        raise ValueError("Invalid authorization request.")
+    client = urlsplit(query["client_id"][0])
+    fields = parse_qs(client.query, keep_blank_values=True, strict_parsing=True)
+    if (client.scheme, client.netloc, client.path, client.fragment) != ("http", "localhost", "", ""):
+        raise ValueError("Unexpected client identity.")
+    if (set(fields) != {"redirect_uri", "scope"}
+            or fields["redirect_uri"] != ["http://127.0.0.1/callback"]
+            or fields["scope"] not in (["atproto transition:generic"],
+                                        ["atproto transition:generic transition:chat.bsky"])):
+        raise ValueError("Unexpected redirect or permissions.")
     return int(first), url
 
 
 class Local(http.server.BaseHTTPRequestHandler):
+    timeout = 4
+
     def log_message(self, *args):
         pass  # Never log a callback URL.
 
@@ -55,12 +68,14 @@ class Local(http.server.BaseHTTPRequestHandler):
             self.send_header("Referrer-Policy", "no-referrer")
             self.end_headers()
             return
-        if not target.startswith("/callback?") or len(target) > 8192:
+        if (not target.startswith("/callback?") or len(target) > 8192
+                or "#" in target or not target.isascii()):
             self.send_error(404)
             return
-        params = parse_qs(urlsplit(target).query)
+        params = parse_qs(urlsplit(target).query, keep_blank_values=True)
         if (params.get("iss") != ["https://bsky.social"] or len(params.get("state", [])) != 1
-                or not ("code" in params or "error" in params)):
+                or not params["state"][0] or ("code" in params) == ("error" in params)
+                or any(len(params[k]) != 1 or not params[k][0] for k in ("code", "error") if k in params)):
             self.send_error(400)
             return
         try:
@@ -73,7 +88,8 @@ class Local(http.server.BaseHTTPRequestHandler):
         self.server.done = True
         content = b"Return to VioletSky to finish signing in. You can close this tab."
         self.send_response(200)
-        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Length", str(len(content)))

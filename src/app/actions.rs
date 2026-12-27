@@ -39,6 +39,7 @@ impl App {
                 Op::Share => self.sheet = Some(Sheet::Share(i)),
                 Op::Reveal => {
                     self.view_mut().revealed.insert(p.id.uri);
+                    self.view_mut().heights.clear();
                 }
                 Op::Like => self.change(key, Change::Like(p.id, p.liked)),
                 Op::Save => self.change(key, Change::Bookmark(p.id, !p.saved)),
@@ -228,6 +229,19 @@ impl App {
         self.change(Pending::Chat, Change::StartChat(did))
     }
     pub(super) fn open_chat(&mut self, chat: Chat, post: Option<Subject>) {
+        if !self.user.chat {
+            return;
+        }
+        // Input, pending shares and the active DM recipient are owned together.
+        // Keep only one conversation page, even when opened from another tab.
+        for stack in &mut self.tabs {
+            if let Some(i) = stack
+                .iter()
+                .position(|v| matches!(v.page, Page::Stream(Stream::Messages(_))))
+            {
+                stack.truncate(i.max(1));
+            }
+        }
         self.message.zeroize();
         self.share = post;
         self.push(Page::Stream(Stream::Messages(chat.id.clone())));

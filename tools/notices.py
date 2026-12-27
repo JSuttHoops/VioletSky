@@ -18,6 +18,10 @@ def contents():
     entries = [
         "VioletSky third-party notices",
         "This software is based in part on the work of the Independent JPEG Group.",
+        "FFmpeg 8.1.4 · LGPL-2.1-or-later · libavcodec, libavformat, libavutil, libswresample\n"
+        "https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz\n"
+        "Build, modifications to the VioletOS adapter and relinking instructions in docs/video.md",
+        "Media build adapted from VioletHue · https://github.com/JSuttHoops/VioletHue",
         f"VioletOS SDK and build helpers\nhttps://github.com/Immortal-Protocols/VioletOS/tree/{REF}",
         clean((SDK / "LICENSE").read_text(encoding="utf-8")),
     ]

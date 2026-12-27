@@ -25,6 +25,6 @@ With direct sign-in, the switch controls what VioletSky does. Turning it off sto
 
 ## Saved sessions
 
-VioletSky seals a random local key with the app-scoped VioletOS credential vault. Sessions, account preferences, drafts and the most recent Following page use authenticated encryption. The device handles its own screen lock. A development build that cannot use the vault defaults to temporary sessions. The optional local passphrase derives a wrapping key with Argon2id.
+VioletSky seals a random local key with the app-scoped VioletOS credential vault. Sessions, account preferences, drafts and the most recent Following page use authenticated encryption. The device handles its own screen lock. A development build that cannot use the vault defaults to temporary sessions. The optional local passphrase derives a wrapping key with Argon2id. In temporary mode only, changing Autoplay videos or Data saver saves those two switches as local defaults for future sign-ins. The two-byte file contains no account identifier or history.
 
 A sideload with a different identity can lose access to data from the old build. Use a supported update path. If opening saved data fails, try unlocking the device or restoring the original app before choosing to erase local data. Reset discards local drafts and sign-ins. It cannot revoke remote credentials. Normal sign-out removes the selected account’s local state and attempts to end that session on Bluesky.

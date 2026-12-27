@@ -381,4 +381,87 @@ mod tests {
             assert!(handle(s).is_err())
         }
     }
+
+    struct Renewal {
+        denied: u16,
+        refresh_status: u16,
+        seen: std::sync::Mutex<Vec<String>>,
+    }
+    impl Transport for Renewal {
+        fn send(&self, r: Request<'_>) -> Result<Reply> {
+            let endpoint = r.url.rsplit('/').next().unwrap();
+            let mut seen = self.seen.lock().unwrap();
+            seen.push(endpoint.to_owned());
+            let auth = r
+                .headers
+                .iter()
+                .find(|(k, _)| *k == "Authorization")
+                .unwrap()
+                .1
+                .as_str();
+            let (status, body) = if endpoint == "com.atproto.server.refreshSession" {
+                assert_eq!(auth, "Bearer demo_refresh");
+                assert_eq!(r.method(), "POST");
+                (
+                    self.refresh_status,
+                    json!({"did":crate::fixtures::ME,"accessJwt":"rotated","refreshJwt":"second"}),
+                )
+            } else if seen.len() == 1 {
+                assert_eq!(auth, "Bearer demo_access");
+                (self.denied, json!({"error":"ExpiredToken"}))
+            } else {
+                assert_eq!(auth, "Bearer rotated");
+                (200, json!({"ok":true}))
+            };
+            Ok(Reply {
+                status,
+                body: serde_json::to_vec(&body).unwrap(),
+                nonce: None,
+            })
+        }
+    }
+    #[test]
+    fn password_session_refresh_is_scoped_and_retried_once() {
+        for (denied, refresh_status) in [(401, 200), (400, 200), (401, 401)] {
+            let mut s = Session::password(
+                &crate::fixtures::Demo::default(),
+                "sky.example",
+                "sample",
+                "",
+                false,
+            )
+            .unwrap();
+            let base = s.account.pds.clone();
+            let t = Renewal {
+                denied,
+                refresh_status,
+                seen: Default::default(),
+            };
+            for url in [
+                format!("{base}.example/xrpc/list"),
+                format!("{base}/xrpc/chat.bsky.convo.listConvos"),
+                format!("{base}/other"),
+            ] {
+                assert!(s.request(&t, || Request::get(&url, 1024)).is_err())
+            }
+            assert!(t.seen.lock().unwrap().is_empty());
+            let url = format!("{base}/xrpc/app.bsky.feed.getTimeline");
+            let res = s.request(&t, || Request::get(&url, 1024));
+            let seen = t.seen.lock().unwrap();
+            assert_eq!(
+                seen.iter()
+                    .filter(|s| s.ends_with("refreshSession"))
+                    .count(),
+                1
+            );
+            if refresh_status == 200 {
+                assert_eq!(res.unwrap()["ok"], true);
+                assert_eq!(s.refresh, "second");
+                assert_eq!(seen.len(), 3)
+            } else {
+                assert_eq!(res.unwrap_err(), EXPIRED);
+                assert_eq!(seen.len(), 2)
+            }
+        }
+    }
 }

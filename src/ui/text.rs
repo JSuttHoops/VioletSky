@@ -61,6 +61,10 @@ impl Ui {
         }
         self.d.label(x, y, &body[left..], Sans, size, color);
     }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Match the primitive for text with spans"
+    )]
     pub(super) fn lines(
         &mut self,
         x: i32,
@@ -73,6 +77,10 @@ impl Ui {
     ) -> i32 {
         self.rich(x, y, w, body, &[], size, color, max)
     }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Drawing API carries the rectangle, type style and hit regions together"
+    )]
     pub(super) fn rich(
         &mut self,
         x: i32,

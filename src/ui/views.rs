@@ -402,7 +402,7 @@ impl Ui {
             _ => y,
         }
     }
-    pub(super) fn messages(&mut self, a: &App, top: i32, bottom: i32) -> i32 {
+    pub(super) fn messages(&mut self, a: &App, top: i32, bottom: i32, heights: &mut [i32]) -> i32 {
         let mut y = bottom - 28 + a.view().y;
         if let Some((id, line, _)) = &a.outbox {
             if a.channel.as_ref().is_some_and(|c| &c.id == id) {
@@ -421,6 +421,11 @@ impl Ui {
         }
         for (i, item) in a.view().content.rows.iter().enumerate() {
             if let Item::Message(m) = item {
+                if heights[i] >= 0 && (y < top || y - heights[i] >= bottom) {
+                    y -= heights[i];
+                    continue;
+                }
+                let initial_y = y;
                 let me = m.sender == a.user.profile.did;
                 let body = if m.body.is_empty() {
                     "Shared post"
@@ -467,7 +472,10 @@ impl Ui {
                     self.d.hit(r, A::Row(i, Op::Menu))
                 }
                 y -= 16;
-                if i % 8 == 0 {
+                // Group messages at gaps in a conversation instead of by row
+                // number so evicting old pages never moves the separator.
+                let newer = i.checked_sub(1).and_then(|k| a.view().content.rows.get(k));
+                if !matches!(newer,Some(Item::Message(n)) if n.at.abs_diff(m.at)<900) {
                     self.d.center(
                         360,
                         y - 22,
@@ -478,6 +486,7 @@ impl Ui {
                     );
                     y -= 60
                 }
+                heights[i] = initial_y - y
             }
         }
         (top - y + a.view().y).max(0)

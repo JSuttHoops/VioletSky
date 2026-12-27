@@ -64,7 +64,7 @@ impl Ui {
             }
         }
     }
-    fn night(&mut self, a: &App, small: bool) {
+    fn night(&mut self, a: &App) {
         let t = if self.reduce {
             0.
         } else {
@@ -75,18 +75,20 @@ impl Ui {
         } else {
             0xff312457
         };
-        let bottom = if small { 356 } else { 688 };
-        let center = if small { 166 } else { 314 };
+        let k = self.anim.shrink;
+        let lerp_px = |large: i32, small: i32| large + ((small - large) as f32 * k).round() as i32;
+        let bottom = lerp_px(688, 356);
+        let center = lerp_px(314, 166);
         self.d.grad(
             R(0, 0, 720, bottom),
             0,
             lerp(self.p.bg, glow, 0.46),
             self.p.bg,
         );
-        if !small {
+        if k < 1. {
             self.d.shade(R(0, 72, 720, 528), 0, |x, y| {
                 let u = ((x - 360).pow(2) + (y - center).pow(2)) as f32 / 95000.;
-                alpha(glow, (180. * (1. - u).max(0.).powi(2)) as u32)
+                alpha(glow, (180. * (1. - k) * (1. - u).max(0.).powi(2)) as u32)
             });
             for i in 1u32..81 {
                 let z = i.wrapping_mul(0x9e3779b9);
@@ -96,7 +98,7 @@ impl Ui {
                     continue;
                 }
                 let flicker = 0.5 + 0.5 * (i as f32 + t * 1.8).sin();
-                let c = lerp(self.p.bg, self.p.accent, 0.14 + 0.46 * flicker);
+                let c = lerp(self.p.bg, self.p.accent, (0.14 + 0.46 * flicker) * (1. - k));
                 self.d.circle(x, y, 1 + (z % 3) as i32, c)
             }
             for (x, y, r) in [
@@ -106,7 +108,7 @@ impl Ui {
                 (594, 298, 5),
                 (108, 391, 6),
             ] {
-                let c = lerp(self.p.accent, self.p.fg, 0.5);
+                let c = lerp(self.p.bg, self.p.fg, 0.72 * (1. - k));
                 for h in -r..=r {
                     let w = (((1. - h.abs() as f32 / r as f32).powi(4) * r as f32) as i32).max(1);
                     self.d.fill(R(x - w, y + h, 2 * w, 1), c)
@@ -118,24 +120,29 @@ impl Ui {
         } else {
             (14. * (1. - smooth((a.now.saturating_sub(a.changed)) as f32 / 360.))) as i32
         };
-        self.wings(360, center + rise, if small { 112 } else { 260 }, t);
+        self.wings(360, center + rise, lerp_px(260, 112), t);
         self.d.center(
             360,
-            if small { 274 } else { 522 },
+            lerp_px(522, 274),
             "VioletSky",
             Strong,
-            if small { 46 } else { 69 },
+            lerp_px(69, 46),
             self.p.fg,
         );
-        if !small {
-            self.d
-                .center(360, 607, "Sign in to Bluesky", Sans, 31, self.p.dim)
+        if k < 1. {
+            self.d.center(
+                360,
+                lerp_px(607, 323),
+                "Sign in to Bluesky",
+                Sans,
+                31,
+                lerp(self.p.dim, self.p.bg, k),
+            )
         }
     }
     fn sign_in(&mut self, a: &App) {
         let p = self.p;
-        let small = a.field.is_some() || a.challenge;
-        self.night(a, small);
+        self.night(a);
         #[cfg(feature = "offline-fixtures")]
         self.d.center(
             360,
@@ -167,7 +174,7 @@ impl Ui {
             self.button(R(42, 866, 636, 104), "Verify and sign in", true, A::Submit);
             return;
         }
-        let top = if small { 344 } else { 702 };
+        let top = 702 - (self.anim.shrink * 358.).round() as i32;
         self.input(a, Field::Handle, top, "Handle or email");
         self.input(a, Field::Password, top + 114, "Bluesky password");
         let y = top + 254;
@@ -178,7 +185,11 @@ impl Ui {
         self.d.label(
             54,
             y + 86,
-            "Let VioletSky read and send messages.",
+            if a.chat {
+                "Read and send messages in VioletSky."
+            } else {
+                "Your messages stay on Bluesky."
+            },
             Sans,
             26,
             p.dim,
@@ -186,7 +197,11 @@ impl Ui {
         self.d.label(
             54,
             y + 124,
-            "You can change this later in Settings.",
+            if a.chat {
+                "You can turn this off in Accounts."
+            } else {
+                "Turn this on to use your inbox here."
+            },
             Sans,
             26,
             p.dim,
@@ -201,7 +216,7 @@ impl Ui {
         self.d
             .hit(R(72, y + 194, 576, 98), A::sheet(Sheet::PasswordHelp));
         #[cfg(feature = "emulator-tests")]
-        if !small && a.others.is_empty() {
+        if a.field.is_none() && a.others.is_empty() {
             self.d
                 .center(360, 1526, "Test public feeds", Sans, 22, p.muted);
             self.d.hit(R(140, 1490, 440, 80), A::Preview)

@@ -72,6 +72,9 @@ fn update(v: &mut View, o: &Outcome, me: &str) {
         person_change(person, o, me)
     }
     let Page::Stream(s) = &v.page else { return };
+    let count = v.content.rows.len();
+    // Don't apply a delayed snapshot over a newer action or moderation choice.
+    v.fresh = None;
     v.content.rows.retain_mut(|row| match row {
         Item::Post(p) => post_change(p, o, me) && (!matches!(s, Stream::Saved) || p.saved),
         Item::Person(p) => {
@@ -113,6 +116,14 @@ fn update(v: &mut View, o: &Outcome, me: &str) {
         }
         _ => true,
     });
+    if count != v.content.rows.len()
+        || matches!(
+            o,
+            Deleted(_) | Block(..) | Mute(..) | Profile(..) | Message(..)
+        )
+    {
+        v.heights.clear()
+    }
     if let (Message(id, m, sent), Stream::Messages(current)) = (o, s) {
         if current == id {
             if let Some(Item::Message(old)) = v.content.rows.iter_mut().find(|r| r.key() == m.id) {

@@ -126,17 +126,7 @@ impl Ui {
             return;
         }
         let list = self.menu_entries(a, s);
-        let intro = match s {
-            Sheet::Message(_) => 105,
-            Sheet::ChatAccess => 202,
-            Sheet::Image => 133,
-            _ => 0,
-        };
-        let top = if list.is_empty() {
-            624
-        } else {
-            1380 - list.len() as i32 * 104 - intro
-        };
+        let (top, intro) = super::motion::panel_top(s, list.len());
         self.d.round(R(0, top, 720, 1600 - top + 60), 57, p.bg);
         self.d.hit(R(0, top, 720, 1600 - top), A::None);
         self.d.round(R(312, top + 18, 96, 9), 4, p.line);
@@ -166,10 +156,6 @@ impl Ui {
         }
         for (i, (icon, label, act)) in list.into_iter().enumerate() {
             self.menu_line(top + 60 + intro + i as i32 * 104, icon, label, act, false)
-        }
-        if let Sheet::Text(title, body) = s {
-            self.d.label(42, top + 99, title, Strong, 37, p.fg);
-            self.lines(42, top + 171, 632, body, 29, p.dim, 15);
         }
         if let Sheet::Link(uri) = s {
             self.d.center(360, top + 90, "Share link", Strong, 35, p.fg);
@@ -230,16 +216,25 @@ impl Ui {
                     ("Disable haptics", a.settings().quiet),
                     ("Hide replies on Home", a.settings().hide_replies),
                     ("Hide reposts on Home", a.settings().hide_reposts),
+                    ("Autoplay videos", !a.settings().disable_autoplay),
                 ]
                 .into_iter()
                 .enumerate()
                 {
-                    let y = 896 + i as i32 * 103;
+                    let y = 880 + i as i32 * 95;
                     self.d.label(34, y, name, Sans, 31, p.fg);
                     self.toggle(639, y, on);
-                    self.d.hit(R(14, y - 50, 692, 100), A::Setting(i as u8 + 6))
+                    self.d.hit(R(14, y - 46, 692, 92), A::Setting(i as u8 + 6))
                 }
-                self.menu_line(1414, "log-out", "Sign out", A::sheet(Sheet::SignOut), false)
+                self.menu_line(1420, "log-out", "Sign out", A::sheet(Sheet::SignOut), false)
+            }
+            Page::Description(ref title, ref body) => {
+                self.title(title);
+                self.d.clip = R(0, 178, 720, 1380);
+                let offset = a.view().y;
+                let bottom = self.lines(40, 220 - offset, 640, body, self.sz, p.fg, body.len() + 1);
+                self.d.clip = SCREEN;
+                a.view_mut().extent = (bottom + offset - 1480).max(0)
             }
             Page::Moderation => {
                 self.title("Moderation");
@@ -261,11 +256,25 @@ impl Ui {
                     .label(42, 446, "Muted words on this phone", Strong, 32, p.fg);
                 self.input(a, Field::Word, 495, "Add a word or phrase");
                 self.button(R(480, 618, 198, 71), "Add", true, A::Submit);
-                for (i, word) in a.settings().words.iter().take(9).enumerate() {
-                    let y = 758 + i as i32 * 90;
+                let bottom = if a.field == Some(Field::Word) {
+                    a.keys_top
+                } else {
+                    1550
+                };
+                let visible = (bottom - 710).max(0);
+                let extent = (a.settings().words.len() as i32 * 90 - visible).max(0);
+                a.view_mut().extent = extent;
+                a.view_mut().y = a.view().y.min(extent);
+                self.d.clip = R(0, 710, 720, visible);
+                for (i, word) in a.settings().words.iter().enumerate() {
+                    let y = 755 + i as i32 * 90 - a.view().y;
+                    if y + 42 < 710 || y - 42 > bottom {
+                        continue;
+                    }
                     self.fit(42, y, word, Sans, 30, 536, p.fg);
                     self.tool("x", 649, y, 35, p.dim, A::RemoveWord(i));
                 }
+                self.d.clip = SCREEN;
             }
             Page::Accounts => {
                 self.title("Accounts");

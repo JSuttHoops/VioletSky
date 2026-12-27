@@ -36,6 +36,9 @@ impl App {
                 },
             ];
             self.tabs[0][0] = View::stream(Stream::Home(DISCOVER.into()));
+            // The public test build starts at Search so the tester can open
+            // a specific post without autoplaying an unrelated Discover clip.
+            self.tab = 1;
             self.load(false);
         } else {
             if self.mode == Mode::Memory && !resume {
@@ -43,10 +46,15 @@ impl App {
             }
             self.profile_request = self.issue(Job::Profile);
         }
+        if self.hidden && self.gate.is_none() {
+            self.background()
+        }
         self.next_poll = self.now + 1800;
         self.changed = self.now;
     }
     fn reset_account(&mut self) {
+        self.stop_video();
+        self.autoplay_suspended = false;
         self.tab = 0;
         self.tabs = tabs(&self.user);
         self.feed_index = 0;
@@ -78,6 +86,41 @@ impl App {
         self.profile_request = 0;
         self.generation = self.request;
         self.forget_media = true;
+    }
+    fn message_access(&mut self, on: bool) {
+        self.user.chat = on;
+        self.chat = on;
+        self.tabs[2] = vec![View::stream(Stream::Inbox(false))];
+        // A conversation can also have been opened from a profile, a search
+        // result or a share sheet. No tab may retain it after disabling DMs.
+        for stack in &mut self.tabs {
+            if let Some(index) = stack.iter().position(|v| {
+                matches!(
+                    v.page,
+                    Page::Contacts(Contact::Message | Contact::Share(_))
+                        | Page::Stream(Stream::Messages(_))
+                )
+            }) {
+                stack.truncate(index.max(1));
+            }
+        }
+        self.sheet = None;
+        self.pulse = None;
+        self.channel = None;
+        self.messages = 0;
+        self.share = None;
+        self.outbox = None;
+        self.message.zeroize();
+        if matches!(self.field, Some(Field::Message | Field::Recipient)) {
+            self.field = None;
+            self.recipient.clear();
+            self.suggestions.clear();
+            self.suggest_at = 0;
+            self.suggest_request = 0;
+        }
+        if self.tab == 2 && on {
+            self.load(false)
+        }
     }
     pub fn receive(&mut self, seq: u64, event: Result<Event>) {
         self.dirty = true;
@@ -177,7 +220,11 @@ impl App {
             }
             Ok(Event::Page(stream, cursor, chunk)) => {
                 let now = self.now;
-                if matches!(&stream, Stream::Inbox(false)) {
+                if matches!(&stream, Stream::Inbox(_) | Stream::Messages(_)) && !self.user.chat {
+                    return;
+                }
+                let protect_menu = self.sheet.is_some() && self.view().loading == Some(seq);
+                if cursor.is_empty() && matches!(&stream, Stream::Inbox(false)) {
                     self.messages = chunk
                         .rows
                         .iter()
@@ -208,12 +255,15 @@ impl App {
                     return;
                 }
                 if cursor.is_empty() {
-                    v.content = *chunk;
-                    v.y = 0;
-                    v.revealed.clear();
-                    v.fresh = None
+                    if (v.y > 0 || protect_menu) && !v.content.rows.is_empty() {
+                        if v.content.rows != chunk.rows {
+                            v.fresh = Some(chunk)
+                        }
+                    } else {
+                        v.first_page(*chunk)
+                    }
                 } else {
-                    v.content.merge(*chunk)
+                    v.append_page(*chunk)
                 }
                 v.error = None;
                 v.last = now.max(1);
@@ -221,26 +271,11 @@ impl App {
             Ok(Event::Applied(result)) => self.applied(*result),
             Ok(Event::ScopeChanged) => {
                 self.user.chat_granted = false;
-                self.user.chat = false;
-                self.chat = false;
-                self.tabs[2] = vec![View::stream(Stream::Inbox(false))];
-                self.channel = None;
-                self.share = None;
-                self.messages = 0;
-                self.message.zeroize();
+                self.message_access(false);
                 self.notify("Sign in again to re-enable messages")
             }
             Ok(Event::Messages(on)) => {
-                self.user.chat = on;
-                self.chat = on;
-                self.tabs[2] = vec![View::stream(Stream::Inbox(false))];
-                self.channel = None;
-                self.share = None;
-                self.messages = 0;
-                self.message.zeroize();
-                if self.tab == 2 && on {
-                    self.load(false)
-                }
+                self.message_access(on);
                 self.notify(if on {
                     "Direct messages on"
                 } else {
@@ -293,6 +328,10 @@ impl App {
                 self.profile_request = 0;
                 self.others.clear();
                 self.suggest_request = 0;
+                self.stop_video();
+                self.outbox = None;
+                self.active.clear();
+                self.message.zeroize();
                 self.generation = self.request + 1;
                 self.forget_media = true;
                 for v in self.tabs.iter_mut().flatten() {
@@ -323,6 +362,14 @@ impl App {
         }
     }
     pub(super) fn save_settings(&mut self) {
+        for v in self
+            .tabs
+            .iter_mut()
+            .flatten()
+            .chain(self.saved_tabs.values_mut())
+        {
+            v.heights.clear()
+        }
         if !self.preview {
             self.issue(Job::Settings(Box::new(self.user.settings.clone())));
         }

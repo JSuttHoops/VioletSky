@@ -16,6 +16,7 @@ use zeroize::{Zeroize, Zeroizing};
 mod actions;
 mod events;
 mod nav;
+mod playback;
 pub use actions::REACTIONS;
 mod editor;
 mod write;
@@ -109,6 +110,7 @@ pub enum Page {
     Stream(Stream),
     Settings,
     Moderation,
+    Description(String, String),
     Accounts,
     Drafts,
     ProfileEdit,
@@ -121,6 +123,7 @@ pub enum Page {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sheet {
+    Video,
     Drawer,
     Account,
     SignOut,
@@ -136,7 +139,6 @@ pub enum Sheet {
     Post(usize),
     Repost(usize),
     Profile,
-    Text(String, String),
     Link(String),
     Photo(Vec<Picture>, usize),
     Report(Subject),
@@ -169,6 +171,10 @@ pub enum Op {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    Play(crate::video::Clip),
+    Expand(crate::video::Clip),
+    Scrub(i32, i32),
+    Video(crate::video::Control),
     None,
     Back,
     Close,
@@ -234,6 +240,10 @@ pub struct View {
     pub revealed: HashSet<String>,
     pub last: u64,
     pub fresh: Option<Box<Chunk>>,
+    pub heights: Vec<i32>,
+    pub measured_size: i32,
+    pub jump_to_post: bool,
+    pub trimmed: bool,
 }
 impl View {
     pub fn new(page: Page) -> Self {
@@ -247,7 +257,44 @@ impl View {
             revealed: HashSet::new(),
             last: 0,
             fresh: None,
+            heights: Vec::new(),
+            measured_size: 0,
+            jump_to_post: false,
+            trimmed: false,
         }
+    }
+    fn first_page(&mut self, page: Chunk) {
+        self.jump_to_post =
+            matches!(self.page, Page::Stream(Stream::Thread(_))) && !page.focus.is_empty();
+        self.content = page;
+        self.y = 0;
+        self.revealed.clear();
+        self.heights.clear();
+        self.fresh = None;
+        self.trimmed = false;
+    }
+    fn append_page(&mut self, more: Chunk) {
+        let count = self.content.merge(more);
+        if count == 0 {
+            return;
+        }
+        self.trimmed = true;
+        // The page before this one has normally been laid out in full.
+        // Keep an estimate only when a user skipped a screen during a fling.
+        let moved = (0..count)
+            .map(|i| {
+                self.heights
+                    .get(i)
+                    .copied()
+                    .filter(|n| *n >= 0)
+                    .unwrap_or(210)
+            })
+            .sum::<i32>();
+        self.heights.drain(..count.min(self.heights.len()));
+        self.y = (self.y - moved).max(0);
+        self.extent = (self.extent - moved).max(0);
+        self.revealed
+            .retain(|key| self.content.rows.iter().any(|r| r.key() == key))
     }
     pub fn stream(s: Stream) -> Self {
         Self::new(Page::Stream(s))
@@ -283,6 +330,11 @@ pub struct App {
     pub tab: usize,
     pub tabs: [Vec<View>; 5],
     pub sheet: Option<Sheet>,
+    pub player: Option<crate::video::Player>,
+    pub scrub: Option<u16>,
+    pub pending_clip: Option<(crate::video::Clip, u64)>,
+    pub video_dirty: bool,
+    pub autoplay_suspended: bool,
     pub field: Option<Field>,
     pub query: String,
     pub words: String,
@@ -308,7 +360,6 @@ pub struct App {
     pub changed: u64,
     pub pulse: Option<(Action, u64)>,
     pub slide: i8,
-    pub request_browser: bool,
     pub generation: u64,
     pub lock_pending: bool,
     pub forget_media: bool,
@@ -368,6 +419,11 @@ impl App {
             tab: 0,
             tabs: tabs(&User::default()),
             sheet: None,
+            player: None,
+            scrub: None,
+            pending_clip: None,
+            video_dirty: false,
+            autoplay_suspended: false,
             field: None,
             query: String::new(),
             words: String::new(),
@@ -393,7 +449,6 @@ impl App {
             changed: 0,
             pulse: None,
             slide: 0,
-            request_browser: false,
             generation: 0,
             lock_pending: false,
             forget_media: false,
@@ -509,6 +564,8 @@ impl App {
         if self.gate.is_some() || self.sheet.is_some() {
             return;
         }
+        self.pending_clip = None;
+        self.autoplay_suspended = false;
         let v = self.view_mut();
         let dy = if matches!(v.page, Page::Stream(Stream::Messages(_))) {
             -dy
@@ -525,6 +582,7 @@ impl App {
     }
     pub fn tick(&mut self, now: u64) {
         self.now = now;
+        self.video_tick();
         if self.toast.as_ref().is_some_and(|t| now >= t.1) {
             self.toast = None;
             self.dirty = true
@@ -558,7 +616,7 @@ impl App {
             }
             .trim_start_matches('@')
             .to_string();
-            if !q.is_empty() {
+            if !q.is_empty() && !q.contains("://") {
                 self.suggest_request = self.issue(Job::Suggest(q))
             }
         }
@@ -593,6 +651,7 @@ impl App {
         self.confirm.zeroize()
     }
     pub fn background(&mut self) {
+        self.stop_video();
         self.hidden = true;
         if self.gate.is_none()
             && self.view().page == Page::Compose
@@ -609,6 +668,13 @@ impl App {
         self.pulse = None;
         if self.gate == Some(Gate::Remember) && !self.occupied {
             self.gate = None
+        }
+        // Dismissing an unsubmitted add-account form must lock the old
+        // account just like leaving its feed. A browser grant still in progress
+        // owns its own cancellation and timeout.
+        if !self.occupied && self.gate == Some(Gate::Welcome) && !self.others.is_empty() {
+            self.gate = None;
+            self.handle.clear()
         }
         if self.browser.is_none()
             && self.gate.is_none()

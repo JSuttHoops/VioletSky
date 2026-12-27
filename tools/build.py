@@ -16,7 +16,7 @@ STORE_LIMIT = 8 << 20
 def manifest():
     lines = (ROOT / "manifest.txt").read_text(encoding="ascii").splitlines()
     entries = [s.strip() for s in lines if s.strip() and not s.startswith("#")]
-    if len(entries) != 3 or entries[0] != "caps: net camera" or entries[2] != "serve: apps":
+    if len(entries) != 3 or entries[0] != "caps: net camera audio-out" or entries[2] != "serve: apps":
         raise SystemExit("Review VioletSky's capabilities before changing the manifest.")
     reason = entries[1].removeprefix("why: ")
     if reason == entries[1] or not 1 <= len(reason) <= 96 or not reason.isprintable():
@@ -49,6 +49,11 @@ def source_paths():
 
 
 def build(preview=False, fixtures=False):
+    import media
+    media.ensure()
+    if fixtures:
+        import clip
+        clip.generate()
     features = "offline-fixtures" if fixtures else "emulator-tests" if preview else ""
     sys.path.insert(0, str(SDK / "tools"))
     import elf_check

@@ -215,7 +215,9 @@ impl Store {
         for slot in slots {
             self.remove(&slot)?
         }
-        for slot in ["timeline", "signin", "return", "sessions", "local", "key"] {
+        for slot in [
+            "timeline", "signin", "return", "sessions", "local", "key", "playback",
+        ] {
             self.remove(slot)?
         }
         Ok(())

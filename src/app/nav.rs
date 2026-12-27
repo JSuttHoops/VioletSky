@@ -66,6 +66,7 @@ impl App {
     }
     pub(super) fn back(&mut self) {
         if self.sheet.is_some() {
+            self.scrub = None;
             self.sheet = None;
             return;
         }
@@ -209,7 +210,9 @@ impl App {
     }
     pub(super) fn go(&mut self, target: &str) {
         self.sheet = None;
-        if target.starts_with("did:") {
+        if let Some(stream) = crate::links::web(target) {
+            self.push(Page::Stream(stream))
+        } else if target.starts_with("did:") {
             self.push(Page::Stream(Stream::Author(target.into(), 0)))
         } else if let Some(q) = target
             .strip_prefix("search:")
@@ -308,6 +311,8 @@ impl App {
                 let q = self.query.trim().to_string();
                 if q.is_empty() {
                     self.replace(Stream::Explore)
+                } else if let Some(stream) = crate::links::web(&q) {
+                    self.push(Page::Stream(stream))
                 } else {
                     self.replace(Stream::Search(q, if self.preview { 2 } else { 0 }))
                 }
@@ -339,7 +344,17 @@ impl App {
         match action {
             A::None => (),
             A::Back => self.back(),
+            A::Play(clip) => self.play_clip(clip, false),
+            A::Expand(clip) => self.play_clip(clip, true),
+            A::Scrub(..) => (),
+            A::Video(control) => {
+                if let Some(p) = self.player.as_mut() {
+                    self.scrub = None;
+                    p.control(control)
+                }
+            }
             A::Close => {
+                self.scrub = None;
                 self.sheet = None;
                 self.field = None
             }
@@ -367,7 +382,14 @@ impl App {
                 self.suggest_request = 0;
                 self.suggest_at = 0
             }
-            A::Refresh => self.load(false),
+            A::Refresh => {
+                self.view_mut().y = 0;
+                if let Some(ready) = self.view_mut().fresh.take() {
+                    self.view_mut().first_page(*ready)
+                } else {
+                    self.load(false)
+                }
+            }
             A::More => self.load(true),
             A::Tab(i) => self.choose_tab(i),
             A::Feed(i) => self.choose_feed(i),
@@ -433,7 +455,12 @@ impl App {
                     8 => pref.quiet = !pref.quiet,
                     9 => pref.hide_replies = !pref.hide_replies,
                     10 => pref.hide_reposts = !pref.hide_reposts,
+                    11 => pref.disable_autoplay = !pref.disable_autoplay,
                     _ => return,
+                }
+                if i == 11 {
+                    self.autoplay_suspended = false;
+                    self.stop_video()
                 }
                 self.save_settings();
                 if matches!(i, 9 | 10) {

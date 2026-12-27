@@ -151,6 +151,11 @@ pub(super) fn chunk(
         String::new()
     };
     Ok(Chunk {
+        focus: if matches!(stream, Thread(_)) {
+            text(&res["thread"]["post"]["uri"])
+        } else {
+            String::new()
+        },
         profile: None,
         members,
         rows,

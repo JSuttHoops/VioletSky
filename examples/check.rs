@@ -52,5 +52,11 @@ fn main() -> Result<()> {
     )?;
     println!("Thread: {} rows", page.rows.len());
     assert!(!page.rows.is_empty());
+    let link = violetsky::links::web("https://bsky.app/profile/bsky.app/post/3n4dlnvtgi22g")
+        .ok_or(INVALID)?;
+    let item = api.page(&link, "", &Policy::default(), &[])?;
+    assert!(item.focus.starts_with("at://did:"));
+    assert!(item.rows.iter().any(|row| row.key() == item.focus));
+    println!("Shared post opened by handle.");
     Ok(())
 }
