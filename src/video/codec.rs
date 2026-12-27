@@ -11,11 +11,6 @@ use std::{
 type ReadFn = unsafe extern "C" fn(*mut c_void, *mut u8, c_int) -> c_int;
 type SeekFn = unsafe extern "C" fn(*mut c_void, i64, c_int) -> i64;
 
-#[link(name = "ffshim", kind = "static")]
-#[link(name = "avformat", kind = "static")]
-#[link(name = "avcodec", kind = "static")]
-#[link(name = "swresample", kind = "static")]
-#[link(name = "avutil", kind = "static")]
 extern "C" {
     fn ff_init_once();
     fn ff_open_stream(
@@ -142,7 +137,7 @@ impl Decoder {
                 && (2..=1080).contains(&h)
                 && len == w * h * 4
                 && !ptr.is_null()
-                && (ptr as usize) % 4 == 0 =>
+                && ptr.cast::<u32>().is_aligned() =>
             {
                 // SAFETY: ffshim returns w*h aligned BGRA pixels until the next call.
                 let px = unsafe { std::slice::from_raw_parts(ptr.cast::<u32>(), (w * h) as usize) }
