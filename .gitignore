@@ -4,6 +4,7 @@
 __pycache__/
 *.elf
 *.vbdl
+*.bundle
 /captures/
 /photos/
 .violet/

@@ -8,7 +8,7 @@ The default form calls Bluesky’s [createSession](https://docs.bsky.app/docs/ap
 | App password | VioletSky receives only the dedicated password | Optional. Revoke it separately in Bluesky. Enable chat when creating it if you want messages. |
 | Browser | Bluesky in your browser | The app receives a one-time code. Bluesky can show a development-client warning. |
 
-Bluesky [recommends OAuth](https://atproto.com/guides/auth) for third-party clients. The private build uses the [loopback client](https://atproto.com/specs/oauth) exception to avoid hosting client metadata. It verifies the issuer, account and data server, uses PKCE and DPoP, and rotates tokens on refresh. Plan for a published client identity before public distribution.
+Bluesky [recommends OAuth](https://atproto.com/guides/auth) for third-party clients. VioletSky’s experimental browser option uses the [localhost development exception](https://atproto.com/specs/oauth). It has no hosted client identity. Bluesky can show a warning or decline this flow. Use an app password if browser sign-in fails. The app verifies the issuer, account and data server, uses PKCE and DPoP, and rotates tokens on refresh.
 
 <p align="center">
   <a href="media/welcome.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="media/welcome.png"><img src="media/welcome.gif" width="280" alt="The direct message switch and the two browser sign-in options."></picture></a>
@@ -31,4 +31,10 @@ With direct sign-in, the switch controls what VioletSky does. Turning it off sto
 
 VioletSky seals a random local key with the app-scoped VioletOS credential vault. Sessions, account preferences, drafts and the most recent Following page use authenticated encryption. The device handles its own screen lock. A development build that cannot use the vault defaults to temporary sessions. The optional local passphrase derives a wrapping key with Argon2id. In temporary mode only, changing Autoplay videos or Data saver saves those two switches as local defaults for future sign-ins. The two-byte file contains no account identifier or history.
 
-A sideload with a different identity can lose access to data from the old build. Use a supported update path. If opening saved data fails, try unlocking the device or restoring the original app before choosing to erase local data. Reset discards local drafts and sign-ins. It cannot revoke remote credentials. Normal sign-out removes the selected account’s local state and attempts to end that session on Bluesky.
+## Store updates
+
+VioletSky declares the `account` slot in its [Store update policy](https://github.com/Immortal-Protocols/VioletOS/blob/main/docs/store-releases.md#credential-bound-updates). On supported VioletOS versions, approve the update on the device. When the app opens it saves the replacement key wrapper before acknowledging the migration.
+
+An earlier sideload can lack the publisher record required for a Store update. Save any drafts you need before changing installations. Removing the app clears its local data. If saved data won’t open, try unlocking the device or restoring the original build before choosing to erase anything.
+
+Reset discards local drafts and sign-ins. It cannot revoke remote credentials. Normal sign-out removes the selected account’s local state and attempts to end that session on Bluesky.

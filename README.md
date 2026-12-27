@@ -4,15 +4,23 @@ VioletSky is a native [Bluesky](https://bsky.app) client for [VioletOS](https://
 
 [![Bluesky’s public profile, VioletSky’s sign-in screen and a video playing in a thread on three Moto G Play 2024 mockups.](docs/media/violetsky.png)](docs/media/violetsky.png)
 
-> **Private preview**
+> **Developer’s note**
 >
-> I’ve tested sign-in, Following, profiles and [video playback](docs/video.md#emulator-results) in the ARM64 VioletOS emulator on Windows. A full reboot brought back the account and loaded new posts without asking for the password again. I’m still waiting for my Violet Phone to test it on the handset.
+> I’ve tested sign-in, Following, profiles and [video playback](docs/video.md#emulator-results) in the ARM64 VioletOS emulator on Windows. A full reboot brought back the account and loaded new posts without asking for the password again. I’m still waiting for my Violet Phone. If you try VioletSky on yours, [let me know how it goes](https://github.com/JSuttHoops/VioletSky/issues).
+
+## Install from Violet Store
+
+Open **Store**, search for **VioletSky** by **JSuttHoops** and tap **Get**. If it hasn’t appeared yet, choose **Add an app** and enter `JSuttHoops/VioletSky`.
+
+Use a current VioletOS build with [credential migration](https://github.com/Immortal-Protocols/VioletOS/blob/main/docs/store-releases.md#credential-bound-updates). Install updates through Store so it can verify the publisher and transfer your saved sign-in. Removing the app deletes local drafts, themes and sessions.
+
+[Latest release](https://github.com/JSuttHoops/VioletSky/releases/latest) · [Account access](docs/accounts.md) · [Custom themes](#custom-themes)
 
 ## Sign in
 
-Enter your handle or email and your Bluesky password. Tap **Sign in**. If Bluesky sends an email code, enter it on the next screen. You can also use an [app password](https://bsky.app/settings/app-passwords) or choose **Other ways to sign in** for browser authorization.
+Enter your handle or email and a password, then tap **Sign in**. A dedicated [Bluesky app password](https://bsky.app/settings/app-passwords) lets you revoke VioletSky’s access separately. You can also use your Bluesky password. If Bluesky sends an email code, enter it on the next screen.
 
-Leave **Direct messages** on to use your inbox in VioletSky. Turn it off to stop chat requests on this device. You can change this later under **Settings → Accounts**. The switch doesn’t change who can message you on Bluesky.
+Leave **Direct messages** on to use your inbox in VioletSky. If you use an app password, enable chat access when you create it. Turn the switch off to stop chat requests on this device. You can change this later under **Settings → Accounts**. The switch doesn’t change who can message you on Bluesky.
 
 VioletSky saves your session using the VioletOS credential vault and discards the password after sign-in. If the vault is unavailable, the session lasts until the app closes unless you set a local passphrase.
 
@@ -34,7 +42,7 @@ VioletSky saves your session using the VioletOS credential vault and discards th
 - **Community.** Follow people, repost, bookmark and share. Browse starter packs, lists and notifications. Review message requests, mute conversations and block or report accounts.
 - **Settings.** Choose Dim, Light, Black or a [custom theme](#custom-themes). Adjust text size and reduce motion. Turn off **Autoplay videos** to play only on tap. **Data saver** requests a smaller stream when available.
 
-This preview doesn’t support video uploads, live streams, captions, background playback or push notifications. Browser sign-in uses a development flow.
+Video uploads, live streams, captions, background playback and push notifications aren’t supported yet. **Other ways to sign in** offers an experimental [browser flow](docs/accounts.md#browser-sign-in) that may show a development-client warning.
 
 ## Custom themes
 
@@ -69,5 +77,9 @@ If you prepared an older SDK, move the generated `build/sdk` directory aside and
 The build uses a [pinned VioletOS SDK](https://github.com/Immortal-Protocols/VioletOS/tree/31c6502215c7bfcf10e136c7be21947d7db9cec8) and Zig 0.14.1. It checks the permissions and size of `build/release/violetsky-aarch64.elf`. To reuse a local checkout or toolchain, set `VIOLETOS_SRC` or `VIOLETSKY_ZIG`.
 
 For the Windows emulator, place this repository under `apps/violetsky` in a prepared VioletOS development workspace. Start the emulator, then run `python tools/emulator.py` from the app folder. Check that the install reports `"persisted": true` before signing in. Keep the same app identity across updates so the vault can reopen your session.
+
+## License
+
+VioletSky is available under the [MIT License](LICENSE). The [video player](docs/video.md#ffmpeg-source-and-relinking) uses FFmpeg under the LGPL 2.1 or later. Each [release](https://github.com/JSuttHoops/VioletSky/releases/latest) includes the matching FFmpeg source and notices.
 
 [Development and testing](CONTRIBUTING.md) · [Design references](docs/design.md) · [Third-party notices](THIRD_PARTY.txt)

@@ -36,6 +36,20 @@ Use a separate test profile and the production build. Keep your credentials out 
 3. Go Home and reopen VioletSky. This can reuse the running process. Then restart the emulator on the same disk and launch the installed app again **without reinstalling**. Confirm the process is new.
 4. Refresh Following and open your own profile. Verify that new data loads and that **Settings → Accounts** still shows **Direct messages off**. The last page of Following can come from local storage, so seeing old posts alone doesn’t prove that sign-in worked.
 
+## Package a Store release
+
+Run these from a clean checkout with the production toolchain. The last step needs the Windows emulator workspace and uses a disposable disk.
+
+```powershell
+python tools/release.py
+python tools/release.py --check
+python tools/check_release.py
+```
+
+The packer checks the production executable and includes only that executable in the native bundle. The smoke test verifies the upload by digest, exercises sign-in controls, reboots and opens the app again. It does not simulate Store approval or verify migration on a handset.
+
+Tag the reviewed commit with an increasing numeric version such as `v0.1.0`. Attach all five files in `build/store` to one stable release. Verify GitHub’s published digests against `SHA256SUMS`. Keep the repository, package ID and `account` credential slot stable so [Store updates](docs/accounts.md#store-updates) can retain access to saved sessions.
+
 ## Rebuild the README media
 
 Build the production, `--fixtures` and `--preview` variants first. Each take boots a fresh guest and leaves raw frames in `build/walkthrough/`. Only the public take reads Bluesky. It opens the demo post without signing in. The offline reply stays in the editor.
