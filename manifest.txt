@@ -1,0 +1,3 @@
+caps: net camera
+why: Connect to Bluesky and take pictures when you attach a photo to a post.
+serve: apps

@@ -1,0 +1,600 @@
+//! One owner for sessions and refresh rotation. The main thread handles only
+//! view models, and the image worker receives no sign-in data.
+use crate::{
+    api::{Api, Change, Outcome},
+    auth::{browser::Browser, Account, Pending, Session, CANCELLED, TIMEOUT},
+    compose::Draft,
+    http::*,
+    model::*,
+    moderation::{self, Policy},
+    store::{self, Mode, Store},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
+    time::{Duration, Instant},
+};
+use zeroize::Zeroizing;
+
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub theme: u8,
+    pub text_size: u8,
+    pub reduced: bool,
+    pub data_saver: bool,
+    pub quiet: bool,
+    pub words: Vec<String>,
+    pub local_feeds: Vec<Feed>,
+    pub hidden_feeds: Vec<String>,
+    pub feed_order: Vec<String>,
+    pub hide_replies: bool,
+    pub hide_reposts: bool,
+}
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct User {
+    pub profile: Person,
+    pub feeds: Vec<Feed>,
+    pub policy: Policy,
+    pub settings: Settings,
+    pub chat: bool,
+    pub oauth: bool,
+    pub chat_granted: bool,
+}
+impl User {
+    pub fn feeds(&self) -> Vec<Feed> {
+        let mut list = vec![Feed::following()];
+        for f in self.feeds.iter().chain(&self.settings.local_feeds) {
+            if !list.iter().any(|i| i.uri == f.uri) && !self.settings.hidden_feeds.contains(&f.uri)
+            {
+                list.push(f.clone())
+            }
+        }
+        if !self.settings.feed_order.is_empty() {
+            list[1..].sort_by_key(|f| {
+                self.settings
+                    .feed_order
+                    .iter()
+                    .position(|s| s == &f.uri)
+                    .unwrap_or(usize::MAX)
+            });
+        }
+        list
+    }
+}
+#[derive(Serialize, Deserialize)]
+struct Login {
+    session: Session,
+    user: User,
+}
+#[derive(Default, Serialize, Deserialize)]
+struct Accounts {
+    active: usize,
+    entries: Vec<Login>,
+}
+
+pub enum Job {
+    Change {
+        owner: String,
+        action: Box<Change>,
+    },
+    SaveDrafts(String, Vec<Draft>),
+    Messages(bool),
+    Boot,
+    Forget,
+    Unlock(Zeroizing<String>),
+    Remember(Zeroizing<String>),
+    Password {
+        handle: String,
+        pass: Zeroizing<String>,
+        factor: Zeroizing<String>,
+        chat: bool,
+    },
+    OAuth {
+        computer: bool,
+        chat: bool,
+        cancel: Arc<AtomicBool>,
+    },
+    Switch(String),
+    SignOut,
+    Profile,
+    Settings(Box<Settings>),
+    Unread,
+    Page(Stream, String),
+    Suggest(String),
+    Lock,
+    #[cfg(feature = "emulator-tests")]
+    Preview,
+}
+pub enum Event {
+    Applied(Box<Outcome>),
+    DraftsSaved,
+    Messages(bool),
+    ScopeChanged,
+    Factor(Zeroizing<String>),
+    Welcome(Mode),
+    Ready(Box<State>),
+    Changed(Box<User>),
+    Saved(Mode),
+    Browser {
+        port: u16,
+        computer: bool,
+        seconds: u64,
+    },
+    Unread(u32),
+    Page(Stream, String, Box<Chunk>),
+    Suggest(String, Vec<Person>),
+    Locked,
+    Warning(Error),
+}
+#[derive(Default)]
+pub struct State {
+    pub drafts: Vec<Draft>,
+    pub drafts_damaged: bool,
+    pub current: User,
+    pub others: Vec<Person>,
+    pub cache: Option<Chunk>,
+    pub mode: Option<Mode>,
+}
+pub type Response = (u64, Result<Event>);
+pub struct Engine {
+    pub send: mpsc::Sender<(u64, Job)>,
+    pub receive: mpsc::Receiver<Response>,
+}
+impl Engine {
+    pub fn start(path: PathBuf) -> std::io::Result<Self> {
+        let (send, jobs) = mpsc::channel::<(u64, Job)>();
+        let (deliver, receive) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("bluesky".into())
+            .stack_size(2 << 20)
+            .spawn(move || {
+                #[cfg(not(feature = "offline-fixtures"))]
+                let wire = Https;
+                #[cfg(feature = "offline-fixtures")]
+                let wire = crate::fixtures::Demo::default();
+                let mut agent = Agent {
+                    store: Store::new(path),
+                    accounts: Accounts::default(),
+                    wire,
+                };
+                for (seq, job) in jobs {
+                    let before = agent
+                        .active()
+                        .map(|m| (m.user.profile.did.clone(), m.session.revision));
+                    let result = agent.run(job, |event| {
+                        let _ = deliver.send((seq, Ok(event)));
+                    });
+                    if let Ok(l) = agent.active_mut() {
+                        if l.user.chat_granted != l.session.chat_granted {
+                            l.user.chat_granted = l.session.chat_granted;
+                            l.user.chat = l.session.chat;
+                            let _ = deliver.send((seq, Ok(Event::ScopeChanged)));
+                        }
+                    }
+                    if let (Some((id, version)), Some(after)) = (before, agent.active()) {
+                        if id == after.user.profile.did
+                            && version != after.session.revision
+                            && agent.persist().is_err()
+                        {
+                            let _ = deliver.send((seq, Ok(Event::Warning(STORAGE))));
+                        }
+                    }
+                    if deliver.send((seq, result)).is_err() {
+                        break;
+                    }
+                }
+            })?;
+        Ok(Self { send, receive })
+    }
+}
+struct Agent<T: Transport> {
+    store: Store,
+    accounts: Accounts,
+    wire: T,
+}
+fn draft_file(owner: &str) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, owner.as_bytes());
+    let suffix: String = digest
+        .as_ref()
+        .iter()
+        .take(12)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("drafts-{suffix}")
+}
+impl<T: Transport> Agent<T> {
+    fn active(&self) -> Option<&Login> {
+        self.accounts.entries.get(self.accounts.active)
+    }
+    fn active_mut(&mut self) -> Result<&mut Login> {
+        self.accounts
+            .entries
+            .get_mut(self.accounts.active)
+            .ok_or(SIGN_IN)
+    }
+    fn api(&mut self) -> Api<'_> {
+        Api::new(
+            &self.wire,
+            self.accounts
+                .entries
+                .get_mut(self.accounts.active)
+                .map(|l| &mut l.session),
+        )
+    }
+    fn persist(&self) -> Result<()> {
+        if !self.store.unlocked() {
+            return Ok(());
+        }
+        if self.accounts.entries.is_empty() {
+            return self.store.remove("sessions");
+        }
+        self.store.save("sessions", &self.accounts)
+    }
+    fn show(&self) -> Result<Event> {
+        let Some(m) = self.active() else {
+            return Ok(Event::Welcome(self.store.mode));
+        };
+        let cache = if self.store.unlocked() {
+            self.store
+                .load::<(String, Chunk)>("timeline")
+                .ok()
+                .flatten()
+                .filter(|(id, _)| id == &m.user.profile.did)
+                .map(|(_, page)| page)
+        } else {
+            None
+        };
+        let draft_result = if self.store.unlocked() {
+            self.store.load(&draft_file(&m.user.profile.did))
+        } else {
+            Ok(None)
+        };
+        let drafts_damaged = draft_result.is_err();
+        let drafts = draft_result.ok().flatten().unwrap_or_default();
+        Ok(Event::Ready(Box::new(State {
+            current: m.user.clone(),
+            drafts,
+            drafts_damaged,
+            others: self
+                .accounts
+                .entries
+                .iter()
+                .map(|l| l.user.profile.clone())
+                .collect(),
+            cache,
+            mode: Some(self.store.mode),
+        })))
+    }
+    fn restore(&mut self) -> Result<Event> {
+        if self.store.unlocked() {
+            self.accounts = self.store.load("sessions")?.unwrap_or_default();
+            if self
+                .accounts
+                .entries
+                .iter()
+                .any(|l| !l.session.valid() || l.session.account.did != l.user.profile.did)
+                || !self.accounts.entries.is_empty() && self.active().is_none()
+            {
+                self.accounts = Accounts::default();
+                return Err(STORAGE);
+            }
+        }
+        self.show()
+    }
+    fn login(&mut self, session: Session, notify: &impl Fn(Event)) -> Result<Event> {
+        let Account { did, handle, .. } = &session.account;
+        let mut user = User {
+            chat: session.chat,
+            oauth: session.oauth(),
+            chat_granted: session.chat_granted,
+            profile: Person {
+                did: did.clone(),
+                handle: handle.clone(),
+                name: handle.clone(),
+                ..Default::default()
+            },
+            feeds: vec![Feed::following(), Feed::discover()],
+            policy: Policy {
+                signed: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        if let Some(index) = self
+            .accounts
+            .entries
+            .iter()
+            .position(|l| l.user.profile.did == *did)
+        {
+            let old = self.accounts.entries.remove(index);
+            user.settings = old.user.settings;
+        } else if self.accounts.entries.len() >= 5 {
+            return Err(Error("Sign out of an account before adding another."));
+        }
+        self.accounts.entries.insert(0, Login { session, user });
+        self.accounts.active = 0;
+        if self.persist().is_err() {
+            notify(Event::Warning(STORAGE))
+        }
+        self.show()
+    }
+    fn run(&mut self, job: Job, notify: impl Fn(Event)) -> Result<Event> {
+        match job {
+            Job::Change { owner, action } => {
+                if self.api().did()? != owner {
+                    return Err(SIGN_IN);
+                }
+                let result = self.api().write(*action)?;
+                if let Outcome::Profile(name, bio) = &result {
+                    let user = &mut self.active_mut()?.user;
+                    user.profile.name = name.clone();
+                    user.profile.bio = bio.clone();
+                    if self.persist().is_err() {
+                        notify(Event::Warning(STORAGE))
+                    }
+                }
+                if let Outcome::Mute(_, true) | Outcome::Block(_, _) | Outcome::Deleted(_) = &result
+                {
+                    let _ = self.store.remove("timeline");
+                }
+                Ok(Event::Applied(Box::new(result)))
+            }
+            Job::SaveDrafts(owner, drafts) => {
+                if self.api().did()? != owner {
+                    return Err(SIGN_IN);
+                }
+                if self.store.unlocked() {
+                    let name = draft_file(&owner);
+                    if drafts.is_empty() {
+                        self.store.remove(&name)?
+                    } else {
+                        self.store.save(&name, &drafts)?
+                    }
+                }
+                Ok(Event::DraftsSaved)
+            }
+            Job::Messages(on) => {
+                let login = self.active_mut()?;
+                if on && !login.user.chat_granted {
+                    return Err(Error("Sign in again with direct messages on."));
+                }
+                let was = login.user.chat;
+                login.user.chat = on;
+                login.session.chat = on;
+                if let Err(e) = self.persist() {
+                    let login = self.active_mut()?;
+                    login.user.chat = was;
+                    login.session.chat = was;
+                    return Err(e);
+                }
+                Ok(Event::Messages(on))
+            }
+            Job::Forget => {
+                self.accounts = Accounts::default();
+                self.store.forget()?;
+                self.store.boot()?;
+                self.restore()
+            }
+            Job::Boot => {
+                let _ = self.store.remove("signin");
+                let _ = self.store.remove("return");
+                self.store.boot()?;
+                self.restore()
+            }
+            Job::Unlock(pass) => {
+                self.store.unlock(&pass)?;
+                self.restore()
+            }
+            Job::Remember(pass) => {
+                self.store.enable(&pass)?;
+                self.persist()?;
+                Ok(Event::Saved(self.store.mode))
+            }
+            Job::Password {
+                handle,
+                pass,
+                factor,
+                chat,
+            } => {
+                let session = match Session::password(&self.wire, &handle, &pass, &factor, chat) {
+                    Err(crate::auth::FACTOR) => return Ok(Event::Factor(pass)),
+                    other => other?,
+                };
+                drop(pass);
+                drop(factor);
+                self.login(session, &notify)
+            }
+            Job::OAuth {
+                computer,
+                chat,
+                cancel,
+            } => {
+                let session = self.authorize(computer, chat, &cancel, &notify)?;
+                if cancel.load(Ordering::Acquire) {
+                    return Err(CANCELLED);
+                }
+                self.login(session, &notify)
+            }
+            Job::Switch(id) => {
+                let previous = self.accounts.active;
+                self.accounts.active = self
+                    .accounts
+                    .entries
+                    .iter()
+                    .position(|l| l.user.profile.did == id)
+                    .ok_or(SIGN_IN)?;
+                if let Err(e) = self.persist() {
+                    self.accounts.active = previous;
+                    return Err(e);
+                }
+                self.show()
+            }
+            Job::SignOut => {
+                self.active_mut()?;
+                let mut gone = self.accounts.entries.remove(self.accounts.active);
+                let previous = self.accounts.active;
+                self.accounts.active = 0;
+                if let Err(e) = self.persist() {
+                    self.accounts.entries.insert(previous, gone);
+                    self.accounts.active = previous;
+                    return Err(e);
+                }
+                let _ = self.store.remove("timeline");
+                let _ = self.store.remove(&draft_file(&gone.user.profile.did));
+                if gone.session.revoke(&self.wire).is_err() {
+                    notify(Event::Warning(Error(
+                        "Signed out here. Check your Bluesky sessions.",
+                    )))
+                }
+                self.show()
+            }
+            Job::Profile => {
+                let did = self.api().did()?.to_string();
+                let prefs = match self.api().preferences() {
+                    Ok(p) => p,
+                    Err(EXPIRED) => return Err(EXPIRED),
+                    Err(_) => {
+                        notify(Event::Warning(Error("Using saved feed preferences")));
+                        return Ok(Event::Changed(Box::new(self.active_mut()?.user.clone())));
+                    }
+                };
+                let mut feeds = moderation::feeds(&prefs);
+                let policy = Policy::from(&prefs);
+                if let Ok(person) = self.api().profile(&did) {
+                    if person.did == did {
+                        self.active_mut()?.user.profile = person
+                    }
+                }
+                let _ = self.api().titles(&mut feeds);
+                let user = &mut self.active_mut()?.user;
+                user.feeds = feeds;
+                user.policy = policy;
+                let updated = user.clone();
+                self.persist()?;
+                Ok(Event::Changed(Box::new(updated)))
+            }
+            Job::Settings(settings) => {
+                self.active_mut()?.user.settings = *settings;
+                self.persist()?;
+                Ok(Event::Saved(self.store.mode))
+            }
+            Job::Page(feed, cursor) => {
+                let (policy, words) = self
+                    .active()
+                    .map(|a| (a.user.policy.clone(), a.user.settings.words.clone()))
+                    .unwrap_or_default();
+                let mut page = self.api().page(&feed, &cursor, &policy, &words)?;
+                if let Some(l) = self.active() {
+                    if matches!(feed, Stream::Home(_)) {
+                        let pref = &l.user.settings;
+                        page.rows.retain(|r|!matches!(r,Item::Post(p) if pref.hide_replies&&!p.parent.is_empty()||pref.hide_reposts&&p.context.ends_with(" reposted")));
+                    }
+                    if matches!(&feed,Stream::Home(id) if id=="following")
+                        && cursor.is_empty()
+                        && self.store.unlocked()
+                    {
+                        let _ = self.store.save("timeline", &(&l.user.profile.did, &page));
+                    }
+                }
+                Ok(Event::Page(feed, cursor, Box::new(page)))
+            }
+            Job::Unread => Ok(Event::Unread(self.api().unread()?)),
+            Job::Suggest(q) => Ok(Event::Suggest(q.clone(), self.api().suggestions(&q)?)),
+            Job::Lock => {
+                if self.store.unlocked() {
+                    self.accounts = Accounts::default();
+                    self.store.lock()
+                }
+                Ok(Event::Locked)
+            }
+            #[cfg(feature = "emulator-tests")]
+            Job::Preview => {
+                if !self.accounts.entries.is_empty() {
+                    return Err(INVALID);
+                }
+                let profile = self.api().profile("bsky.app")?;
+                Ok(Event::Ready(Box::new(State {
+                    current: User {
+                        profile,
+                        feeds: vec![Feed::discover()],
+                        ..User::default()
+                    },
+                    ..Default::default()
+                })))
+            }
+        }
+    }
+    fn authorize(
+        &self,
+        computer: bool,
+        chat: bool,
+        cancel: &AtomicBool,
+        notify: &impl Fn(Event),
+    ) -> Result<Session> {
+        let mut browser = if computer {
+            None
+        } else {
+            Some(Browser::bind()?)
+        };
+        let port = if let Some(b) = &browser {
+            b.port
+        } else {
+            use ring::rand::{SecureRandom, SystemRandom};
+            let mut n = [0; 2];
+            SystemRandom::new().fill(&mut n).map_err(|_| INVALID)?;
+            49152 + u16::from_be_bytes(n) % 16384
+        };
+        let pending = Pending::start(&self.wire, "", port, chat)?;
+        if cancel.load(Ordering::Acquire) {
+            return Err(CANCELLED);
+        }
+        if computer {
+            self.store.remove("return")?;
+            let packet = format!("{port}\n{}", pending.authorize);
+            store::replace(&self.store.file("signin"), packet.as_bytes()).map_err(|_| STORAGE)?;
+        }
+        notify(Event::Browser {
+            port,
+            computer,
+            seconds: pending.remaining(),
+        });
+        let start = Instant::now();
+        let path = (|| -> Result<Zeroizing<String>> {
+            while pending.remaining() > 0 {
+                if cancel.load(Ordering::Acquire) {
+                    return Err(CANCELLED);
+                }
+                if let Some(listener) = browser.as_mut() {
+                    if let Some(path) = listener.poll(&pending)? {
+                        return Ok(Zeroizing::new(path));
+                    }
+                } else if let Some(packet) = store::read(&self.store.file("return"), 8192)? {
+                    self.store.remove("return")?;
+                    let path = Zeroizing::new(String::from_utf8(packet).map_err(|_| INVALID)?);
+                    pending.callback(&path)?;
+                    return Ok(path);
+                }
+                std::thread::sleep(Duration::from_millis(if computer {
+                    350
+                } else if start.elapsed().as_secs() < 10 {
+                    30
+                } else {
+                    75
+                }));
+            }
+            Err(TIMEOUT)
+        })();
+        drop(browser);
+        if computer {
+            let _ = self.store.remove("signin");
+            let _ = self.store.remove("return");
+        }
+        pending.finish(&self.wire, &path?)
+    }
+}

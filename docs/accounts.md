@@ -1,0 +1,30 @@
+# Account access
+
+The default form calls Bluesky’s [createSession](https://docs.bsky.app/docs/api/com-atproto-server-create-session) over HTTPS. The password goes to `bsky.social` and is discarded after sign-in. If Bluesky needs an email code, VioletSky can hold the password in memory for up to two minutes on that screen. Leaving the app clears the pending password.
+
+| Option | Who sees your password | What to expect |
+| --- | --- | --- |
+| Bluesky password | VioletSky and Bluesky | Direct sign-in. The credential can grant broad account access. Only use a build you trust. |
+| App password | VioletSky receives only the dedicated password | Optional. Revoke it separately in Bluesky. Enable chat when creating it if you want messages. |
+| Browser | Bluesky in your browser | The app receives a one-time code. Bluesky can show a development-client warning. |
+
+Bluesky [recommends OAuth](https://atproto.com/guides/auth) for third-party clients. The private build uses the [loopback client](https://atproto.com/specs/oauth) exception to avoid hosting client metadata. It verifies the issuer, account and data server, uses PKCE and DPoP, and rotates tokens on refresh. Plan for a published client identity before public distribution.
+
+## Browser sign-in
+
+Choose **Other ways to sign in** and open the address on the same device as the browser you choose.
+
+- **Phone browser** uses a temporary loopback address. A browser that can run Bluesky’s sign-in page is required.
+- **Computer browser** works with the development emulator only. Run `python tools/sign_in.py` from the app folder. The local helper sends the one-time redirect back over the emulator connection. Keep that connection private. The app holds the verifier, proof key and session tokens.
+
+An open browser tab does not mean authorization succeeded. Return to VioletSky and wait for your timeline. Cancel or retry if approval times out.
+
+## Messages
+
+With direct sign-in, the switch controls what VioletSky does. Turning it off stops chat requests here. It cannot narrow the permissions of a regular account password. With browser sign-in, turning it off also omits chat access from the authorization request. A later change may require signing in again. None of these settings changes who can contact you on Bluesky.
+
+## Saved sessions
+
+VioletSky seals a random local key with the app-scoped VioletOS credential vault. Sessions, account preferences, drafts and the most recent Following page use authenticated encryption. The device handles its own screen lock. A development build that cannot use the vault defaults to temporary sessions. The optional local passphrase derives a wrapping key with Argon2id.
+
+A sideload with a different identity can lose access to data from the old build. Use a supported update path. If opening saved data fails, try unlocking the device or restoring the original app before choosing to erase local data. Reset discards local drafts and sign-ins. It cannot revoke remote credentials. Normal sign-out removes the selected account’s local state and attempts to end that session on Bluesky.
