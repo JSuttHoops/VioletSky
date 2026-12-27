@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VioletSky theme v1",
+  "description": "A UTF-8 JSON object of up to 1,024 bytes. Text and accent must reach 4.5:1 on both backgrounds. Likes and reposts must reach 3:1. Use the app validator for contrast, duplicate keys and the byte limit.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "name",
+    "background",
+    "surface",
+    "text",
+    "accent",
+    "like",
+    "repost"
+  ],
+  "properties": {
+    "format": {
+      "const": "violetsky.theme/1"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 24,
+      "pattern": "^(?!\\s)(?!.*\\s$)[^/\\\\\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\uFEFF]+$"
+    },
+    "background": {
+      "$ref": "#/$defs/color"
+    },
+    "surface": {
+      "$ref": "#/$defs/color"
+    },
+    "text": {
+      "$ref": "#/$defs/color"
+    },
+    "accent": {
+      "$ref": "#/$defs/color"
+    },
+    "like": {
+      "$ref": "#/$defs/color"
+    },
+    "repost": {
+      "$ref": "#/$defs/color"
+    }
+  },
+  "$defs": {
+    "color": {
+      "type": "string",
+      "minLength": 7,
+      "maxLength": 7,
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    }
+  }
+}

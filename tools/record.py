@@ -9,7 +9,8 @@ import json
 import threading
 import time
 
-from playback import APP, ROOT, STORE_ASSET, check_store, guest_session, until
+from build import STORE_ASSET, check_variant
+from playback import APP, ROOT, guest_profile, guest_session, until
 from emulator_keyboard import KEYS
 
 OUT = ROOT / "build" / "walkthrough"
@@ -18,9 +19,7 @@ DEMO = "https://bsky.app/profile/bsky.app/post/3n4dlnvtgi22g"
 
 def open_app(link, flavor):
     elf = (ROOT / "build" / flavor / STORE_ASSET).read_bytes()
-    check_store(elf)
-    if (b"sky.example" in elf) != (flavor == "fixtures"):
-        raise ValueError("Wrong transport. Check the build before recording.")
+    check_variant(elf, flavor)
     if link.install(APP, "VioletSky", elf)["bytes"] != len(elf):
         raise OSError("Incomplete install")
     link.command(5, APP)
@@ -37,7 +36,9 @@ def steps(link, *actions):
         status = link.command(2)
         if status.get("fg") != APP or status.get("covers"):
             raise RuntimeError("VioletSky lost focus")
-        if action == ":return":
+        if callable(action):
+            action(link)
+        elif action == ":return":
             link.command(4, a=0x100 | KEYS["Return"], b=2)
         elif isinstance(action, str):
             link.type_text(action)
@@ -88,14 +89,176 @@ def welcome():
                (353, 1370), 2.1, (647, 573), .85)
 
 
+def open_settings(link):
+    open_app(link, "fixtures")
+    # No recordings until after the fictional account has opened.
+    steps(link, (235, 750), .85, "sky.example", .32, (240, 510), .55,
+          "fixture", .42, (318, 891))
+    visit_settings(link, (180, 153, 255), (44, 46, 58), 90)
+
+
+def visit_settings(link, accent, line, tab):
+    # The fixture feed can still be initializing the codecs on a slow host.
+    # Wait for the actual navigation controls instead of tapping a stale page.
+    def at(x, y):
+        return link.guest.frame()[1].getpixel((x, y))
+
+    until(lambda: at(103, 1444) == line, "Missing navigation bar")
+    steps(link, 1.1, (50, 120))
+    until(lambda: at(244, 510) == line, "Missing account drawer")
+    steps(link, .62, (189, 1355))
+    until(lambda: at(tab, 586) == accent, "Appearance tab not visible")
+    steps(link, .66)
+
+
+def app_api(link, words):
+    # vdev's general command parser expects JSON. This Preview command
+    # returns plain UTF-8 text even for a successful result.
+    try:
+        reply = link.command(19, "app-api " + words)
+    except json.JSONDecodeError as response:
+        return response.doc.strip()
+    raise ValueError(f"Unexpected Preview reply: {reply!r}")
+
+
+def send_theme(link, theme, expected):
+    discovery = app_api(link, "discover").split()
+    if len(discovery) != 4 or discovery[0] != "ok" or discovery[2:] != [APP, "theme.import"]:
+        raise AssertionError(f"Unexpected endpoint: {discovery}")
+    payload = json.dumps(theme, separators=(",", ":"), ensure_ascii=False).encode()
+    if len(payload) > 208:
+        raise ValueError("Preview messages must fit the development command ring")
+    ack = app_api(link, f"call {int(discovery[1])} theme.import {payload.hex()}")
+    if not ack.startswith("ok "):
+        raise AssertionError(ack)
+    request_id = int(ack.split()[1])
+    for _ in range(80):
+        reply = app_api(link, f"result {request_id}")
+        if reply != "pending":
+            if not reply.startswith("ok "):
+                raise AssertionError(reply)
+            result = json.loads(bytes.fromhex(reply.split()[1]))
+            if result != {"status": expected}:
+                raise AssertionError(result)
+            print("theme.import", expected, flush=True)
+            return
+        time.sleep(.08)
+    raise TimeoutError("No response to the theme import")
+
+
+def check_file(link, number, name):
+    raw = link.command(14, f"violetsky.local-{number}.theme", a=0, b=1025)
+    value = json.loads(raw)
+    if value["name"] != name or len(raw) > 1024:
+        raise AssertionError("Saved theme differs from preview")
+    print("Read back", name, len(raw), "bytes", flush=True)
+    return value
+
+
+def verify_saved_theme(link, legacy):
+    # Edit the transferred file, make a separate copy and delete only the copy.
+    steps(link, (640, 819), .92, (568, 690), .72, "6B358F", .5,
+          (340, 789), .67, (480, 1471), 1.2)
+    edited = json.loads(link.command(14, "violetsky.sorbet.theme", b=1025))
+    if edited["accent"] != "#6B358F":
+        raise AssertionError("Hex edit did not persist")
+    steps(link, (638, 819), .77, (130, 1470), .73, "Aurora", .4,
+          (362, 788), .59, (360, 1470), 1.3)
+    copied = check_file(link, 2 if legacy else 3, "Aurora")
+    if copied != dict(edited, name="Aurora"):
+        raise AssertionError("Copy did not preserve all six colors")
+    steps(link, (637, 819), .84, (654, 123), .73, (214, 1386), 1.4)
+    if link.guest.frame()[1].getpixel((12, 375)) != (17, 18, 24):
+        raise AssertionError("Deleting the selected copy should return to Dim")
+    print("Edit, copy and confirmed deletion passed", flush=True)
+
+    # Exercise the manual JSON fallback, then verify the library and the
+    # selected colors after an actual QEMU restart without reinstalling.
+    raw = json.loads((ROOT / "themes/twilight.theme").read_bytes())
+    steps(link, (530, 576), .82, (145, 1042), .7,
+          json.dumps(raw, separators=(",", ":")), 1., (335, 729), .99,
+          (355, 1471), 1.7)
+    if check_file(link, 2 if legacy else 3, "Twilight") != raw:
+        raise AssertionError("Theme JSON did not round-trip")
+    link.command(6)
+    until(lambda: link.command(2).get("fg") == "home", "Could not leave the app")
+    time.sleep(1.5)
+
+
+def themes(legacy=False):
+    with guest_profile() as boot:
+        with boot() as link:
+            take_themes(link, legacy)
+        with boot() as link:
+            link.command(5, APP)
+            until(lambda: link.command(2).get("fg") == APP, "Reopen after reboot")
+            try:
+                visit_settings(link, (189, 166, 255), (54, 52, 72), 630)
+                steps(link, (630, 544), 1.4)
+            except Exception:
+                link.guest.frame()[1].save(OUT / "checks/reboot.png")
+                raise
+            frame = link.guest.frame()[1]
+            if frame.getpixel((12, 375)) != (20, 19, 41):
+                frame.save(OUT / "checks/reboot.png")
+                raise AssertionError("Saved theme failed to survive a full reboot")
+            check_file(link, 1, "Sunset")
+            check_file(link, 2 if legacy else 3, "Twilight")
+            steps(link, (320, 819), .7)
+            if link.guest.frame()[1].getpixel((12, 375)) != (255, 249, 243):
+                raise AssertionError("Reboot failed to restore the library")
+            print("Reboot restored the account, active palette and theme library", flush=True)
+
+
+def take_themes(link, legacy):
+    (OUT / "checks").mkdir(parents=True, exist_ok=True)
+    try:
+        open_settings(link)
+        typing = [step for char in "Sunset" for step in (char, .12)]
+        record(link, "checks/legacy" if legacy else "themes", .95, (630, 544), 1.14,
+               (205, 582), .94, (224, 570), .76,
+               *typing, .46, (342, 789), .74,
+               (485, 958, 87, 958, 1150), .4, (301, 1084, 365, 1084, 520),
+               .54, (411, 445), .77, (155, 1332), .87, (350, 1471), 2.65)
+        sunset = check_file(link, 1, "Sunset")
+        if sunset["accent"] == "#B499FF" or sunset["like"] != "#FFA187":
+            raise AssertionError("The sliders or role swatches did not update")
+        if not legacy:
+            steps(link, 1.5)
+            tide = json.loads((ROOT / "themes/tidepool.theme").read_bytes())
+            send_theme(link, dict(tide, text=tide["surface"]), "low_contrast")
+            send_theme(link, dict(tide, invalid=True), "invalid_theme")
+            send_theme(link, dict(tide, name=""), "invalid_name")
+            record(link, "theme-import", .66, (536, 585), 2.05,
+                   lambda dev: send_theme(dev, tide, "preview"), 1.1,
+                   lambda dev: send_theme(dev, tide, "busy"), 1.,
+                   (350, 1471), 3.9, (351, 819), 1.3, (351, 976), 1.4,
+                   (54, 119), 1.5)
+            if check_file(link, 2, "Tidepool") != tide:
+                raise AssertionError("App API import changed colors")
+            if app_api(link, "discover").startswith("ok "):
+                raise AssertionError("The app is still advertising outside Custom")
+            steps(link, (630, 544), 1.1)
+        data = (ROOT / "themes/sorbet.theme").read_bytes()
+        path = "violetsky.sorbet.theme"
+        link.command(13, path, b=len(data), bulk=data)
+        link.command(13, path, a=len(data))
+        steps(link, (655, 120), 1.3, (321, 819), 1.)
+        frame = link.guest.frame()[1]
+        if frame.getpixel((12, 375)) != (255, 249, 243):
+            raise AssertionError("Imported file did not apply")
+        print("File import and selection passed", flush=True)
+        verify_saved_theme(link, legacy)
+    except Exception:
+        link.guest.frame()[1].save(OUT / ("checks/old.png" if legacy else "checks/failure.png"))
+        raise
+
+
 def example():
     with guest_session() as link:
-        open_app(link, "fixtures")
-        # No recordings until after the fictional account has opened.
-        steps(link, (235, 750), .85, "sky.example", .32, (240, 510), .55,
-              "fixture", .42, (318, 891), 3.1, (50, 120), .85, (189, 1355), 1.)
-        record(link, "settings", .95, (360, 544), 1.4, (598, 544), 1.32,
-               (126, 544), 1., (628, 1355), 1., (628, 1355), .85)
+        open_settings(link)
+        record(link, "settings", .95, (270, 544), 1.4, (450, 544), 1.32,
+               (90, 544), 1., (628, 1355), 1., (628, 1355), .85)
         steps(link, (54, 122), 1., (150, 497), .9)
         typing = [step for char in "What a view!" for step in (char, .114)]
         record(link, "reply", .62, *typing, 1., (630, 1078), 1.5)
@@ -122,6 +285,7 @@ def public():
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("take", choices=["welcome", "example", "public"])
+    cli.add_argument("take", choices=["welcome", "example", "themes", "legacy", "public"])
     args = cli.parse_args()
-    {"welcome": welcome, "example": example, "public": public}[args.take]()
+    {"welcome": welcome, "example": example, "public": public,
+     "themes": themes, "legacy": lambda: themes(legacy=True)}[args.take]()

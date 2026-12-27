@@ -185,6 +185,9 @@ impl Ui {
     pub(super) fn local_view(&mut self, a: &mut App) {
         let p = self.p;
         match a.view().page {
+            Page::Themes => self.theme_library(a),
+            Page::ThemeEditor => self.theme_editor(a),
+            Page::ThemeImport => self.theme_import(a),
             Page::Settings => {
                 self.title("Settings");
                 self.menu_line(
@@ -197,11 +200,25 @@ impl Ui {
                 self.menu_line(296, "shield", "Moderation", A::Push(Page::Moderation), true);
                 self.rule(24, 407);
                 self.d.label(34, 470, "Appearance", Strong, 31, p.fg);
+                if let Some(theme) = &a.settings().custom_theme {
+                    let name = self.d.fit_text(&theme.name, Strong, 28, 398);
+                    self.d.right(681, 470, &name, Strong, 28, p.accent);
+                }
                 self.tabs(
-                    &["Dim", "Light", "Black"],
+                    &["Dim", "Light", "Black", "Custom"],
                     505,
-                    a.settings().theme as usize,
-                    |i| A::Setting(i as u8),
+                    if a.settings().custom_theme.is_some() {
+                        3
+                    } else {
+                        a.settings().theme as usize
+                    },
+                    |i| {
+                        if i == 3 {
+                            A::Theme(crate::app::ThemeAction::Open)
+                        } else {
+                            A::Setting(i as u8)
+                        }
+                    },
                 );
                 self.d.label(34, 673, "Post text size", Strong, 31, p.fg);
                 self.tabs(

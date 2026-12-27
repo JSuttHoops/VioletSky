@@ -17,7 +17,9 @@ mod actions;
 mod events;
 mod nav;
 mod playback;
+mod themes;
 pub use actions::REACTIONS;
+pub use themes::{Studio, ThemeAction, TRACK_LEFT, TRACK_WIDTH};
 mod editor;
 mod write;
 use crate::{
@@ -67,6 +69,9 @@ pub enum Field {
     Message,
     Alt,
     Word,
+    ThemeName,
+    ThemeHex,
+    ThemeDocument,
     Reason,
     Bio,
     Name,
@@ -96,6 +101,9 @@ impl Field {
             Self::Factor => 64,
             Self::Local | Self::Confirm => 256,
             Self::Word => 100,
+            Self::ThemeName => crate::theme::MAX_NAME * 4,
+            Self::ThemeHex => 7,
+            Self::ThemeDocument => crate::theme::MAX_BYTES,
             Self::List | Self::Name => 640,
             Self::Search | Self::Recipient => 256,
             Self::Post | Self::Bio => 5000,
@@ -109,6 +117,9 @@ impl Field {
 pub enum Page {
     Stream(Stream),
     Settings,
+    Themes,
+    ThemeEditor,
+    ThemeImport,
     Moderation,
     Description(String, String),
     Accounts,
@@ -204,6 +215,7 @@ pub enum Action {
     Forget,
     Remember,
     Setting(u8),
+    Theme(ThemeAction),
     RemoveWord(usize),
     NewPost,
     NewChat,
@@ -371,6 +383,7 @@ pub struct App {
     pub outgoing: VecDeque<(u64, Job)>,
     pub active: HashMap<u64, Pending>,
     pub editor: Editor,
+    pub studio: Studio,
     pub drafts: Vec<Draft>,
     pub report_kind: u8,
     pub channel: Option<Chat>,
@@ -455,6 +468,7 @@ impl App {
             returning: false,
             list: String::new(),
             editor: Editor::default(),
+            studio: Studio::default(),
             drafts: vec![],
             draft_seq: 0,
             active: HashMap::new(),
@@ -488,6 +502,7 @@ impl App {
     pub fn busy(&self) -> bool {
         !self.active.is_empty()
             || self.occupied
+            || self.studio.busy()
             || self.view().loading.is_some()
             || self.profile_request != 0
     }
@@ -509,6 +524,9 @@ impl App {
     pub fn input_for(&self, f: Field) -> &str {
         match f {
             Field::List => &self.list,
+            Field::ThemeName => &self.studio.draft.name,
+            Field::ThemeHex => &self.studio.hex,
+            Field::ThemeDocument => &self.studio.document,
             Field::Handle => &self.handle,
             Field::Factor => &self.factor,
             Field::Password => &self.password,
@@ -528,6 +546,9 @@ impl App {
     pub fn edit(&mut self, f: Field) -> &mut String {
         match f {
             Field::List => &mut self.list,
+            Field::ThemeName => &mut self.studio.draft.name,
+            Field::ThemeHex => &mut self.studio.hex,
+            Field::ThemeDocument => &mut self.studio.document,
             Field::Handle => &mut self.handle,
             Field::Factor => &mut self.factor,
             Field::Password => &mut self.password,
@@ -547,6 +568,12 @@ impl App {
     pub fn edited(&mut self) {
         self.dirty = true;
         self.error = None;
+        if self.field == Some(Field::ThemeName) {
+            let name = &mut self.studio.draft.name;
+            if let Some((end, _)) = name.char_indices().nth(crate::theme::MAX_NAME) {
+                name.truncate(end);
+            }
+        }
         if self.challenge && self.field == Some(Field::Handle) {
             self.challenge = false;
             self.clean_secrets()

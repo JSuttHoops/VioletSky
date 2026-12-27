@@ -39,6 +39,20 @@ def check_store(program):
                 raise ValueError("Public executable contains a local build path")
 
 
+def check_variant(program, flavor):
+    """Keep real network, public preview and fake account transports distinct."""
+    check_store(program)
+    # A sample handle can also appear in the in-app theme preview. Match
+    # the offline identity document and mock server together instead.
+    actual = (b"at://sky.example" in program,
+              b"https://test.us-west.host.bsky.network" in program,
+              b"Test public feeds" in program)
+    expected = {"fixtures": (True, True, False), "release": (False, False, False),
+                "preview": (False, False, True)}
+    if actual != expected[flavor]:
+        raise ValueError(f"Expected the {flavor} build. Check the transport before installing.")
+
+
 def source_paths():
     home = Path.home()
     return [
@@ -92,8 +106,9 @@ def build(preview=False, fixtures=False):
         raise SystemExit("Expected an ARM64 ELF.")
     elf_check.check({"violetsky": elf}, arch="aarch64")
     program = elf + manifest()
-    check_store(program)
-    output = BUILD / ("fixtures" if fixtures else "preview" if preview else "release") / STORE_ASSET
+    flavor = "fixtures" if fixtures else "preview" if preview else "release"
+    check_variant(program, flavor)
+    output = BUILD / flavor / STORE_ASSET
     output.parent.mkdir(parents=True, exist_ok=True)
     temp = output.with_suffix(".tmp")
     temp.write_bytes(program)

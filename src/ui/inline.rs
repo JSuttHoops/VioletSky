@@ -220,7 +220,11 @@ impl Ui {
             );
             self.d.round(line, 3, 0x9c464650);
             if fill > 0 {
-                self.d.round(R(line.0, line.1, fill, line.3), 3, 0xffcebbff)
+                self.d.round(
+                    R(line.0, line.1, fill, line.3),
+                    3,
+                    self.video_accent(0xffcebbff),
+                )
             }
             if scrub.is_some() {
                 self.d.circle(line.0 + fill, line.cy(), 12, WHITE)

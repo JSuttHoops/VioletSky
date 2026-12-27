@@ -9,7 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 SDK = BUILD / "sdk"
-REF = "f463ad0a553aa2a6525db57d155348500a086d3d"
+REF = "31c6502215c7bfcf10e136c7be21947d7db9cec8"
 SOURCE = "https://github.com/Immortal-Protocols/VioletOS.git"
 FILES = ["apps/lib/violet", "targets/moto-g-pure/credential.rs", "LICENSE"]
 TOOLS = ["tools/relro_seal.rs", "tools/elf_check.py", "apps/open/ladybird/src/ffshim.c"]
@@ -22,7 +22,7 @@ def git(repo, *args):
 def sdk():
     stamp = SDK / ".revision"
     if SDK.exists() and (not stamp.is_file() or stamp.read_text().strip() != REF):
-        raise SystemExit("Use a fresh build directory for this SDK revision.")
+        raise SystemExit("Move the generated build/sdk directory aside and run tools/prepare.py again.")
     if all((SDK / item).exists() for item in FILES + TOOLS):
         return
     if SDK.exists() and not all((SDK / item).exists() for item in FILES):
@@ -57,6 +57,9 @@ def sdk():
                 (SDK / item).parent.mkdir(exist_ok=True, parents=True)
                 (stage / "sdk" / item).replace(SDK / item)
         else:
+            # Git archives preserve commit times. A pre-existing Cargo target
+            # could otherwise reuse an older SDK built after this commit date.
+            (stage / "sdk/apps/lib/violet/src/lib.rs").touch()
             (stage / "sdk/.revision").write_text(REF)
             (stage / "sdk").rename(SDK)
 

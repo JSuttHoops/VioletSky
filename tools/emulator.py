@@ -10,14 +10,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent.parent))
 from vdev.rpc import request
 from vdev.checks import wait_for, run_app
-from build import STORE_ASSET, check_store
+from build import STORE_ASSET, check_variant
 
 NAME = "violetsky"
 
 
 def install(path):
     program = path.read_bytes()
-    check_store(program)
+    check_variant(program, path.parent.name)
     receipt = request("install", name=NAME, title="VioletSky",
                       data=base64.b64encode(program).decode())
     if receipt.get("name") != NAME or receipt.get("bytes") != len(program):

@@ -1,0 +1,10 @@
+{
+  "format": "violetsky.theme/1",
+  "name": "Sorbet",
+  "background": "#FFF9F3",
+  "surface": "#FAEDE4",
+  "text": "#351D2E",
+  "accent": "#923553",
+  "like": "#B91D52",
+  "repost": "#1C6F60"
+}

@@ -2,6 +2,23 @@ use super::*;
 impl Ui {
     /// A pair of rounded dotted wings. The same mark contracts into the feed header.
     pub(super) fn wings(&mut self, cx: i32, cy: i32, size: i32, phase: f32) {
+        let tone = if self.custom {
+            (self.p.accent, lerp(self.p.accent, self.p.fg, 0.38))
+        } else if self.p.is_light() {
+            (0xff6c45ce, 0xff947bf3)
+        } else {
+            (0xff8c68ff, 0xffecdfff)
+        };
+        self.wing_mark(cx, cy, size, phase, tone);
+    }
+    pub(super) fn wing_mark(
+        &mut self,
+        cx: i32,
+        cy: i32,
+        size: i32,
+        phase: f32,
+        tone: (Color, Color),
+    ) {
         let rows = [
             "11       ",
             "2221     ",
@@ -39,16 +56,7 @@ impl Ui {
                     };
                     let x = side * (8.62 - i as f32) * unit * (1. + shift);
                     let y = (j as f32 - 6.42) * unit - (x.abs() * shift);
-                    let a = if self.theme == 1 {
-                        0xff6c45ce
-                    } else {
-                        0xff8c68ff
-                    };
-                    let b = if self.theme == 1 {
-                        0xff947bf3
-                    } else {
-                        0xffecdfff
-                    };
+                    let (a, b) = tone;
                     let color = lerp(
                         a,
                         b,
@@ -70,7 +78,9 @@ impl Ui {
         } else {
             self.now as f32 / 1050.
         };
-        let glow = if self.theme == 1 {
+        let glow = if self.custom {
+            self.p.tint
+        } else if self.p.is_light() {
             0xffe3d9ff
         } else {
             0xff312457

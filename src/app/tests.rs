@@ -382,3 +382,133 @@ fn an_overlay_suppresses_all_media_until_the_feed_is_visible() {
     a.visible_clip(Some(post));
     assert!(a.pending_clip.is_some());
 }
+
+fn at_custom() -> App {
+    let mut a = authenticated();
+    a.outgoing.clear();
+    a.act(Action::Push(Page::Settings));
+    a.act(Action::Theme(ThemeAction::Open));
+    assert!(!a.accepts_theme());
+    let (id, Job::Themes(crate::theme::files::Request::Scan)) = a.outgoing.pop_front().unwrap()
+    else {
+        panic!()
+    };
+    a.receive(
+        id,
+        Ok(Event::Themes {
+            update: crate::theme::files::Update {
+                library: Default::default(),
+                change: crate::theme::files::Change::Scanned,
+            },
+            selection_saved: true,
+        }),
+    );
+    a
+}
+
+const IMPORT: &[u8] = include_bytes!("../../themes/tidepool.theme");
+
+#[test]
+fn agent_can_only_offer_one_preview_on_an_idle_custom_page() {
+    use crate::theme::METHOD;
+    let unavailable = br#"{"status":"unavailable"}"#;
+    let mut a = first_launch();
+    assert_eq!(a.agent_theme(METHOD, IMPORT), unavailable);
+    let mut a = at_custom();
+    assert!(a.accepts_theme());
+    assert_eq!(a.agent_theme("theme.read", IMPORT), unavailable);
+    assert_eq!(
+        a.agent_theme(METHOD, b"{}"),
+        br#"{"status":"invalid_theme"}"#
+    );
+    a.act(Action::Theme(ThemeAction::Import));
+    a.act(Action::Focus(Field::ThemeDocument));
+    assert_eq!(a.agent_theme(METHOD, IMPORT), unavailable);
+    a.studio.document = "unsaved".into();
+    a.act(Action::HideKeys);
+    assert_eq!(a.agent_theme(METHOD, IMPORT), unavailable);
+    a.act(Action::Back);
+    assert!(matches!(a.sheet, Some(Sheet::Confirm(..))));
+    a.act(Action::Theme(ThemeAction::Discard));
+    assert_eq!(a.agent_theme(METHOD, IMPORT), br#"{"status":"preview"}"#);
+    assert_eq!(a.view().page, Page::ThemeEditor);
+    assert_eq!(a.agent_theme(METHOD, IMPORT), unavailable);
+    assert!(a.studio.via_agent && a.theme_endpoint());
+    assert!(a.outgoing.is_empty() && a.settings().custom_theme.is_none());
+    a.act(Action::Back);
+    assert_eq!(a.view().page, Page::Themes);
+    a.background();
+    assert!(!a.theme_endpoint());
+    assert_eq!(a.agent_theme(METHOD, IMPORT), unavailable);
+}
+
+#[test]
+fn manual_import_can_be_corrected_discarded_or_saved_after_a_failed_write() {
+    use ThemeAction as T;
+    let mut a = at_custom();
+    a.act(Action::Theme(T::Import));
+    a.act(Action::Focus(Field::ThemeDocument));
+    a.studio.document = "bad".into();
+    a.act(Action::Submit);
+    assert_eq!(a.view().page, Page::ThemeImport);
+    a.studio.document = String::from_utf8(IMPORT.into()).unwrap();
+    a.act(Action::Submit);
+    assert!(a.field.is_none() && !a.studio.via_agent && a.studio.document.is_empty());
+    a.act(Action::Theme(T::Hex));
+    a.studio.hex = "FFG".into();
+    a.act(Action::Submit);
+    assert_eq!(a.field, Some(Field::ThemeHex));
+    a.studio.hex = "fFcCaA".into();
+    a.act(Action::Submit);
+    assert_eq!(a.studio.draft.accent, 0xffffccaa);
+    let draft = a.studio.draft.clone();
+    a.act(Action::Theme(T::Save));
+    let (id, Job::Themes(_)) = a.outgoing.pop_front().unwrap() else {
+        panic!()
+    };
+    a.act(Action::Back);
+    assert!(a.studio.busy());
+    a.receive(id, Err(crate::http::STORAGE));
+    assert_eq!(a.view().page, Page::ThemeEditor);
+    assert_eq!(a.studio.draft, draft);
+    assert!(a.settings().custom_theme.is_none());
+    a.act(Action::Back);
+    assert!(matches!(a.sheet, Some(Sheet::Confirm(..))));
+    a.act(Action::Theme(T::Discard));
+    assert_eq!(a.view().page, Page::Themes);
+    assert!(a.settings().custom_theme.is_none() && a.outgoing.is_empty());
+}
+
+#[test]
+fn editing_a_copy_cannot_replace_the_original_or_select_it_on_cancel() {
+    use crate::theme::{files::Entry, Theme};
+    use ThemeAction as T;
+    let mut a = at_custom();
+    let original = Theme::decode(IMPORT).unwrap();
+    a.studio.library.entries.push(Entry {
+        file: "violetsky.wave.theme".into(),
+        theme: original.clone(),
+    });
+    a.act(Action::Theme(T::Apply(0)));
+    assert_eq!(a.settings().custom_theme, Some(original.clone()));
+    a.outgoing.clear();
+    a.act(Action::Theme(T::Edit(0)));
+    a.act(Action::Theme(T::Duplicate));
+    assert!(a.studio.original.is_none() && a.studio.draft.name.is_empty());
+    a.studio.draft.name = original.name.to_uppercase();
+    a.act(Action::Submit);
+    a.act(Action::Theme(T::Save));
+    assert_eq!(a.field, Some(Field::ThemeName));
+    assert!(a.outgoing.is_empty());
+    a.studio.draft.name = "泡".repeat(25);
+    a.edited();
+    assert_eq!(a.studio.draft.name.chars().count(), crate::theme::MAX_NAME);
+    a.act(Action::Submit);
+    a.act(Action::Theme(T::Save));
+    assert!(matches!(
+        a.outgoing.back(),
+        Some((_, Job::Themes(crate::theme::files::Request::Save(_, None))))
+    ));
+    assert_eq!(a.studio.library.entries[0].theme, original);
+    assert_eq!(a.settings().custom_theme, Some(original));
+}

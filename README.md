@@ -32,9 +32,22 @@ VioletSky saves your session using the VioletOS credential vault and discards th
 - **Posts.** Write replies, quotes and threads with the VioletOS keyboard. Add photos and alt text, or save a draft on your phone.
 - **Video.** One visible video starts muted when you stop scrolling. Tap to pause, drag the progress bar to seek or expand for 10-second skips. [Videos stream in short chunks](docs/video.md) without saving a file to your phone.
 - **Community.** Follow people, repost, bookmark and share. Browse starter packs, lists and notifications. Review message requests, mute conversations and block or report accounts.
-- **Settings.** Choose Dim, Light or Black, adjust text size and reduce motion. Turn off **Autoplay videos** to play only on tap. **Data saver** requests a smaller stream when available.
+- **Settings.** Choose Dim, Light, Black or a [custom theme](#custom-themes). Adjust text size and reduce motion. Turn off **Autoplay videos** to play only on tap. **Data saver** requests a smaller stream when available.
 
 This preview doesn’t support video uploads, live streams, captions, background playback or push notifications. Browser sign-in uses a development flow.
+
+## Custom themes
+
+Open **Settings → Appearance → Custom**. Tap **New theme**, give it a name and try colors on a sample post. Pick a swatch, drag the sliders or enter a hex value. **Save & apply** adds your theme to the list. Tap the pencil to edit it or make a copy.
+
+<p align="center">
+  <a href="docs/media/themes.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/themes.png"><img src="docs/media/themes.gif" width="38%" alt="Naming a theme Sunset, adjusting the accent and like colors, then saving it."></picture></a>
+  <a href="docs/media/theme-import.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/theme-import.png"><img src="docs/media/theme-import.gif" width="38%" alt="Reviewing a Tidepool theme sent through the VioletOS App API, saving it and switching themes."></picture></a>
+</p>
+
+Choose **Import** to preview a theme from Violet Agent or enter JSON. You can also transfer a `.theme` file and tap **Refresh files**. I tested direct import through the emulator’s App API. Pairing with a physical phone still needs testing.
+
+[Theme format and agent instructions](docs/themes.md) · [Tidepool](themes/tidepool.theme) · [Sorbet](themes/sorbet.theme) · [Twilight](themes/twilight.theme)
 
 ## What is VioletOS?
 
@@ -51,7 +64,9 @@ cargo test --locked --all-features --all-targets
 python tools/build.py
 ```
 
-The build uses a [pinned VioletOS SDK](https://github.com/Immortal-Protocols/VioletOS/tree/f463ad0a553aa2a6525db57d155348500a086d3d) and Zig 0.14.1. It checks the permissions and size of `build/release/violetsky-aarch64.elf`. To reuse a local checkout or toolchain, set `VIOLETOS_SRC` or `VIOLETSKY_ZIG`.
+If you prepared an older SDK, move the generated `build/sdk` directory aside and rerun `python tools/prepare.py` before testing.
+
+The build uses a [pinned VioletOS SDK](https://github.com/Immortal-Protocols/VioletOS/tree/31c6502215c7bfcf10e136c7be21947d7db9cec8) and Zig 0.14.1. It checks the permissions and size of `build/release/violetsky-aarch64.elf`. To reuse a local checkout or toolchain, set `VIOLETOS_SRC` or `VIOLETSKY_ZIG`.
 
 For the Windows emulator, place this repository under `apps/violetsky` in a prepared VioletOS development workspace. Start the emulator, then run `python tools/emulator.py` from the app folder. Check that the install reports `"persisted": true` before signing in. Keep the same app identity across updates so the vault can reopen your session.
 

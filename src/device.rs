@@ -25,7 +25,12 @@ struct Input {
 impl Input {
     fn new(f: Field, motion: bool) -> Self {
         let mut board = Keyboard::with_action(f.action());
-        if f.secret() || matches!(f, Field::Handle | Field::Recipient) {
+        if f.secret()
+            || matches!(
+                f,
+                Field::Handle | Field::Recipient | Field::ThemeHex | Field::ThemeDocument
+            )
+        {
             board = board.without_emoji();
             board.exact = true
         }
@@ -107,6 +112,7 @@ pub fn run() -> io::Result<()> {
     canvas.px.copy_from_slice(&ui.d.px);
     screen.show_all(&canvas);
     let mut ready = false;
+    let mut offered = false;
     let engine = Engine::start("/data".into())?;
     let mut gesture = Gesture::default();
     let mut finder = crate::camera::Finder::default();
@@ -157,6 +163,17 @@ pub fn run() -> io::Result<()> {
             if !focused {
                 continue;
             }
+            if e.kind == APP_API {
+                if let Ok(Some(request)) = violet::app_api::take() {
+                    let response = if gesture.touching() || !a.accepts_theme() {
+                        br#"{"status":"busy"}"#.as_slice()
+                    } else {
+                        a.agent_theme(&request.method, &request.payload)
+                    };
+                    let _ = request.respond(response);
+                }
+                continue;
+            }
             if let Some(k) = keys.as_mut().filter(|k| Some(k.field) == a.field) {
                 if k.event(&mut a, e) {
                     continue;
@@ -180,6 +197,19 @@ pub fn run() -> io::Result<()> {
         }
         while let Ok((id, answer)) = engine.receive.try_recv() {
             a.receive(id, answer)
+        }
+        // Only advertise while the user is looking at the import surface.
+        // Legacy systems can still open .theme files. Avoid polling their API.
+        let allow = focused && a.theme_endpoint();
+        if allow != offered {
+            offered = allow;
+            if allow {
+                a.studio.agent_available =
+                    violet::app_api::advertise(&[crate::theme::METHOD]).is_ok();
+            } else {
+                let _ = violet::app_api::withdraw();
+            }
+            a.dirty = true;
         }
         if a.forget_media {
             ui.images.trim(0);
@@ -246,7 +276,7 @@ pub fn run() -> io::Result<()> {
                 canvas.px.copy_from_slice(&ui.d.px);
                 if let Some(k) = &keys {
                     let f = fonts.get_or_insert_with(Fonts::load);
-                    if a.settings().theme == 1 {
+                    if ui.light_keyboard() {
                         k.board.draw(&mut canvas, f)
                     } else {
                         k.board.draw_dark(&mut canvas, f)

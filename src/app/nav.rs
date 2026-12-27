@@ -97,6 +97,36 @@ impl App {
             }
             return;
         }
+        if self.view().page == Page::ThemeEditor {
+            if self.studio.busy() {
+                return;
+            }
+            if self.field.take().is_some() {
+                return;
+            }
+            if self.studio.modified() {
+                self.sheet = Some(Sheet::Confirm(
+                    "Discard changes".into(),
+                    Box::new(Action::Theme(ThemeAction::Discard)),
+                ));
+                return;
+            }
+        }
+        if self.view().page == Page::ThemeImport {
+            if self.field.take().is_some() {
+                return;
+            }
+            if !self.studio.document.is_empty() {
+                self.sheet = Some(Sheet::Confirm(
+                    "Discard theme JSON".into(),
+                    Box::new(Action::Theme(ThemeAction::Discard)),
+                ));
+                return;
+            }
+        }
+        if self.view().page == Page::Themes {
+            self.studio = Studio::default()
+        }
         if self.view().page == Page::Camera {
             self.editor.live = None;
             self.editor.flip = false;
@@ -299,6 +329,7 @@ impl App {
             return;
         }
         match self.field {
+            Some(Field::ThemeName | Field::ThemeHex | Field::ThemeDocument) => self.theme_input(),
             Some(Field::Message) => self.send(),
             Some(Field::Recipient) => {
                 if !self.suggestions.is_empty() {
@@ -445,10 +476,14 @@ impl App {
                 self.field = Some(Field::Local);
                 self.sheet = None
             }
+            A::Theme(op) => self.theme_action(op),
             A::Setting(i) => {
                 let pref = &mut self.user.settings;
                 match i {
-                    0..=2 => pref.theme = i,
+                    0..=2 => {
+                        pref.theme = i;
+                        pref.custom_theme = None
+                    }
                     3..=5 => pref.text_size = i - 3,
                     6 => pref.reduced = !pref.reduced,
                     7 => pref.data_saver = !pref.data_saver,

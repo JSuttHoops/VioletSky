@@ -159,3 +159,78 @@ fn video_tap_targets_respect_the_card_and_feed_clip() {
     assert_eq!(ui.d.at(360, 1426), Some(A::Scrub(48, 624)));
     assert!(ui.d.at(360, 1450).is_none());
 }
+
+#[test]
+fn custom_hit_targets_work_with_large_text_and_reduced_motion() {
+    use crate::{app::ThemeAction as T, gesture::Gesture, theme::Role};
+    let mut a = App::new();
+    a.gate = None;
+    a.occupied = false;
+    a.user.settings.reduced = true;
+    a.user.settings.text_size = 2;
+    let mut ui = Ui::new();
+    a.act(A::Push(Page::Settings));
+    ui.paint(&mut a);
+    assert_eq!(ui.d.at(630, 544), Some(A::Theme(T::Open)));
+    a.act(A::Push(Page::Themes));
+    ui.paint(&mut a);
+    assert_eq!(ui.d.at(655, 120), Some(A::Theme(T::Refresh)));
+    assert_eq!(ui.d.at(203, 577), Some(A::Theme(T::New)));
+    a.act(A::Theme(T::Import));
+    ui.paint(&mut a);
+    assert_eq!(ui.d.at(362, 1100), Some(A::Focus(Field::ThemeDocument)));
+    a.act(A::Back);
+    a.act(A::Theme(T::New));
+    ui.paint(&mut a);
+    assert_eq!(ui.d.at(200, 574), Some(A::Focus(Field::ThemeName)));
+    assert_eq!(ui.d.at(585, 690), Some(A::Theme(T::Hex)));
+    for (x, y, role) in [
+        (243, 445, Role::Repost),
+        (411, 445, Role::Like),
+        (574, 274, Role::Accent),
+        (270, 359, Role::Text),
+        (96, 278, Role::Surface),
+        (599, 361, Role::Background),
+    ] {
+        assert_eq!(ui.d.at(x, y), Some(A::Theme(T::Select(role))));
+    }
+    let hsv = a.studio.hsv;
+    for (i, y) in [958, 1084, 1210].into_iter().enumerate() {
+        let col = 154;
+        let mut expected = hsv;
+        expected.0[i] = col as f32 / crate::app::TRACK_WIDTH as f32;
+        let pos = (y * W + crate::app::TRACK_LEFT + col) as usize;
+        assert_eq!(ui.d.px[pos], expected.color());
+        let thumb = (hsv.0[i] * crate::app::TRACK_WIDTH as f32).round() as i32;
+        assert_eq!(
+            ui.d.px[(y * W + crate::app::TRACK_LEFT + thumb) as usize],
+            a.studio.draft.accent
+        );
+    }
+    for (i, role) in Role::ALL.into_iter().enumerate() {
+        let act = ui.d.at(95 + i as i32 * 106, 805).unwrap();
+        assert_eq!(act, A::Theme(T::Select(role)));
+        a.act(act);
+        ui.paint(&mut a);
+        assert!(!ui.d.rails.moving());
+    }
+    a.act(A::Theme(T::Select(Role::Accent)));
+    let mut g = Gesture::default();
+    let old = a.settings().palette();
+    for (i, y) in [958, 1084, 1210].into_iter().enumerate() {
+        assert_eq!(ui.d.at(320, y), Some(A::Theme(T::Slider(i))));
+        g.touch(&mut a, &ui.d, 1, 85, y, 1_000);
+        g.touch(&mut a, &ui.d, 2, 300, y, 50_000);
+        assert_eq!(g.touch(&mut a, &ui.d, 3, 718, y, 90_000), None);
+        assert_eq!(a.studio.hsv.0[i], 1.);
+        assert_eq!(a.view().page, Page::ThemeEditor);
+        assert_eq!(a.settings().palette(), old);
+    }
+    a.slide_color(2, 0);
+    ui.paint(&mut a);
+    assert_eq!(ui.d.at(300, 1475), Some(A::Theme(T::Repair)));
+    a.act(A::Theme(T::Repair));
+    ui.paint(&mut a);
+    assert_eq!(ui.d.at(300, 1475), Some(A::Theme(T::Save)));
+    assert_eq!(a.settings().palette(), old);
+}

@@ -1,0 +1,10 @@
+{
+  "format": "violetsky.theme/1",
+  "name": "Twilight",
+  "background": "#141329",
+  "surface": "#251F3B",
+  "text": "#FAF7FF",
+  "accent": "#BDA6FF",
+  "like": "#FF90AE",
+  "repost": "#67D7BE"
+}

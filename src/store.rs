@@ -139,6 +139,9 @@ impl Store {
             mode: Mode::Memory,
         }
     }
+    pub(crate) fn directory(&self) -> &Path {
+        &self.dir
+    }
     pub fn file(&self, name: &str) -> PathBuf {
         debug_assert!(name.bytes().all(|x| x.is_ascii_alphanumeric() || x == b'-'));
         let prefix = if cfg!(feature = "offline-fixtures") {

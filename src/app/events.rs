@@ -74,6 +74,7 @@ impl App {
         self.active.clear();
         self.outbox = None;
         self.editor = Editor::default();
+        self.studio = Studio::default();
         self.drafts.clear();
         self.channel = None;
         self.share = None;
@@ -125,6 +126,22 @@ impl App {
     pub fn receive(&mut self, seq: u64, event: Result<Event>) {
         self.dirty = true;
         if seq < self.generation {
+            return;
+        }
+        if Some(seq) == self.studio.request {
+            match event {
+                Ok(Event::Themes {
+                    update,
+                    selection_saved,
+                }) => {
+                    self.theme_result(Ok(update));
+                    if !selection_saved {
+                        self.notify("Colors may reset when you reopen the app.");
+                    }
+                }
+                Err(error) => self.theme_result(Err(error)),
+                _ => (),
+            }
             return;
         }
         let is_gate = seq == self.gate_request;

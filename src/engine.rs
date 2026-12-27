@@ -24,6 +24,8 @@ use zeroize::Zeroizing;
 #[serde(default)]
 pub struct Settings {
     pub theme: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_theme: Option<crate::theme::Theme>,
     pub text_size: u8,
     pub reduced: bool,
     pub data_saver: bool,
@@ -38,6 +40,13 @@ pub struct Settings {
     pub hide_reposts: bool,
 }
 impl Settings {
+    pub fn palette(&self) -> crate::theme::Palette {
+        match &self.custom_theme {
+            Some(t) => t.palette(),
+            None => crate::theme::Palette::get(self.theme),
+        }
+    }
+
     // Only these two non-identifying switches may outlive a temporary
     // sign-in. Never serialize the account or its feed choices here.
     fn media_defaults(store: &Store) -> Self {
@@ -132,6 +141,7 @@ pub enum Job {
     SignOut,
     Profile,
     Settings(Box<Settings>),
+    Themes(crate::theme::files::Request),
     Unread,
     Page(Stream, String),
     Suggest(String),
@@ -142,6 +152,10 @@ pub enum Job {
 pub enum Event {
     Applied(Box<Outcome>),
     DraftsSaved,
+    Themes {
+        update: crate::theme::files::Update,
+        selection_saved: bool,
+    },
     Messages(bool),
     ScopeChanged,
     Factor(Zeroizing<String>),
@@ -509,6 +523,19 @@ impl<T: Transport> Agent<T> {
                 self.persist()?;
                 Ok(Event::Changed(Box::new(updated)))
             }
+            Job::Themes(request) => {
+                let update = crate::theme::files::Library::run(self.store.directory(), request)?;
+                // Save the active preference before the next job. Lock can
+                // already be queued when the UI receives the file receipt.
+                let changed = self
+                    .active_mut()
+                    .is_ok_and(|l| update.change.select(&mut l.user.settings.custom_theme));
+                let selection_saved = !changed || self.persist().is_ok();
+                Ok(Event::Themes {
+                    update,
+                    selection_saved,
+                })
+            }
             Job::Settings(settings) => {
                 let temporary = self.store.mode == Mode::Memory;
                 let old = &mut self.active_mut()?.user.settings;
@@ -708,5 +735,88 @@ mod preference_tests {
         assert_eq!(Settings::media_defaults(&fresh).media_flags(), [1, 1]);
         std::fs::remove_file(file).unwrap();
         std::fs::remove_dir(&path).unwrap();
+    }
+
+    #[test]
+    fn existing_settings_keep_the_original_theme_and_autoplay() {
+        let s: Settings = serde_json::from_str(r#"{"theme":2,"data_saver":true}"#).unwrap();
+        assert_eq!(s.palette(), crate::theme::Palette::get(2));
+        assert!(s.data_saver && !s.disable_autoplay);
+        assert!(!serde_json::to_string(&s).unwrap().contains("custom_theme"));
+    }
+
+    #[test]
+    fn immediate_lock_preserves_the_theme_and_delete_restores_the_builtin() {
+        use crate::theme::{files::Request, Theme};
+        let dir = std::env::temp_dir().join(format!(
+            "sky-selection-{}-{}",
+            std::process::id(),
+            crate::epoch()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let start = || Agent {
+            store: Store::new(&dir),
+            accounts: Accounts::default(),
+            wire: crate::fixtures::Demo::default(),
+        };
+        let mut a = start();
+        a.run(Job::Boot, |_| {}).unwrap();
+        a.run(
+            Job::Password {
+                handle: "sky.example".into(),
+                pass: Zeroizing::new("fixture".into()),
+                factor: Zeroizing::default(),
+                chat: false,
+            },
+            |_| {},
+        )
+        .unwrap();
+        a.run(Job::Remember(Zeroizing::new("offline test".into())), |_| {})
+            .unwrap();
+        a.run(
+            Job::Settings(Box::new(Settings {
+                theme: 1,
+                ..Settings::default()
+            })),
+            |_| {},
+        )
+        .unwrap();
+        let t = Theme::decode(include_bytes!("../themes/tidepool.theme")).unwrap();
+        let result = a
+            .run(Job::Themes(Request::Save(t.clone(), None)), |_| {})
+            .unwrap();
+        a.run(Job::Lock, |_| {}).unwrap();
+        drop(a);
+        let Event::Themes {
+            update,
+            selection_saved: true,
+        } = result
+        else {
+            panic!("choice did not persist")
+        };
+        let entry = update.library.entries.into_iter().next().unwrap();
+        assert_eq!(
+            std::fs::read(dir.join(&entry.file)).unwrap(),
+            serde_json::to_vec_pretty(&t).unwrap()
+        );
+        let reopen = || {
+            let mut agent = start();
+            agent.run(Job::Boot, |_| {}).unwrap();
+            agent
+                .run(Job::Unlock(Zeroizing::new("offline test".into())), |_| {})
+                .unwrap();
+            agent
+        };
+        let mut b = reopen();
+        assert_eq!(b.active().unwrap().user.settings.custom_theme, Some(t));
+        b.run(Job::Themes(Request::Delete(entry)), |_| {}).unwrap();
+        b.run(Job::Lock, |_| {}).unwrap();
+        let mut c = reopen();
+        assert_eq!(
+            c.active().unwrap().user.settings.palette(),
+            crate::theme::Palette::get(1)
+        );
+        c.store.forget().unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 }

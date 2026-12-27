@@ -17,57 +17,10 @@ mod menus;
 mod motion;
 mod panels;
 mod text;
+mod themes;
 mod video;
 mod views;
-#[derive(Clone, Copy)]
-pub struct Palette {
-    pub bg: Color,
-    pub fg: Color,
-    pub dim: Color,
-    pub muted: Color,
-    pub line: Color,
-    pub surface: Color,
-    pub tint: Color,
-    pub accent: Color,
-    pub on: Color,
-    pub like: Color,
-    pub repost: Color,
-    pub alert: Color,
-}
-impl Palette {
-    pub fn get(theme: u8) -> Self {
-        match theme {
-            1 => Self {
-                bg: 0xfffdfdff,
-                fg: 0xff16141f,
-                dim: 0xff5e5b70,
-                muted: 0xff747185,
-                line: 0xffe4e2ec,
-                surface: 0xfff0eff6,
-                tint: 0xffeae5ff,
-                accent: 0xff6844c9,
-                on: WHITE,
-                like: 0xffd13568,
-                repost: 0xff008657,
-                alert: 0xffba304e,
-            },
-            n => Self {
-                bg: if n == 2 { BLACK } else { 0xff111218 },
-                fg: 0xfff5f4fb,
-                dim: 0xffb1b2c3,
-                muted: 0xff9295aa,
-                line: 0xff2c2e3a,
-                surface: if n == 2 { 0xff161619 } else { 0xff1e202b },
-                tint: if n == 2 { 0xff211933 } else { 0xff2b2544 },
-                accent: 0xffb499ff,
-                on: 0xff1c1133,
-                like: 0xffff6696,
-                repost: 0xff65deb1,
-                alert: 0xffff818a,
-            },
-        }
-    }
-}
+pub use crate::theme::Palette;
 pub struct Ui {
     anim: motion::Motion,
     videos: inline::Cards,
@@ -77,7 +30,7 @@ pub struct Ui {
     sz: i32,
     now: u64,
     reduce: bool,
-    theme: u8,
+    custom: bool,
 }
 impl Default for Ui {
     fn default() -> Self {
@@ -95,14 +48,17 @@ impl Ui {
             sz: 31,
             now: 0,
             reduce: false,
-            theme: 0,
+            custom: false,
         }
+    }
+    pub fn light_keyboard(&self) -> bool {
+        self.p.is_light()
     }
     pub fn paint(&mut self, a: &mut App) {
         self.now = a.now;
         self.reduce = a.settings().reduced;
-        self.theme = a.settings().theme;
-        self.p = Palette::get(self.theme);
+        self.p = a.settings().palette();
+        self.custom = a.settings().custom_theme.is_some();
         self.sz = match a.settings().text_size {
             1 => 28,
             2 => 36,

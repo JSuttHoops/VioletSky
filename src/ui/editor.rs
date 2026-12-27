@@ -1,7 +1,7 @@
 use super::*;
 use crate::compose::{count, LinkToPost};
 impl Ui {
-    fn multiline(&mut self, a: &App, field: Field, hint: &str, r: R, size: i32) {
+    pub(super) fn multiline(&mut self, a: &App, field: Field, hint: &str, r: R, size: i32) {
         let active = a.field == Some(field);
         let body = a.input_for(field);
         let gap = (size * 13 + 5) / 10;

@@ -15,6 +15,9 @@ pub struct Gesture {
     pub pull: i32,
 }
 impl Gesture {
+    pub fn touching(&self) -> bool {
+        self.down.is_some()
+    }
     pub fn moving(&self) -> bool {
         self.velocity.abs() > 0.07 && self.down.is_none()
     }
@@ -58,6 +61,13 @@ impl Gesture {
             return None;
         }
         let (x0, y0, act) = self.down.as_ref()?;
+        if let Action::Theme(crate::app::ThemeAction::Slider(i)) = *act {
+            a.slide_color(i, x);
+            if kind == 3 {
+                self.down = None;
+            }
+            return None;
+        }
         if matches!(act, Action::Video(crate::video::Control::Seek(_))) {
             let value = crate::video::slider(x);
             a.dirty = true;

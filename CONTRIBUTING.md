@@ -21,6 +21,12 @@ For live public data, use `cargo run --locked --example check` or build and inst
 
 Use fictional data for screenshots of private views. Never commit credentials, captures, build artifacts or local paths. Write down what you tested and what remains unverified. If you used a coding agent, include the model when practical.
 
+## Check custom themes
+
+Validate themes using the [app parser](docs/themes.md#share-a-theme). When the format changes, update the schema, examples and compatibility tests together. Verify all three built-in palettes still work and an incoming preview can’t replace an unfinished edit.
+
+With the fixture build, `python tools/record.py themes` tests creation, App API, file transfer, JSON entry, editing, copying, deletion and a cold reboot on a temporary disk. Use `python tools/record.py legacy` to check the file and manual paths on an older guest. To test another verified vdev image without changing the active profile, set `VIOLETSKY_TEST_GUEST` to its full 64-character identity.
+
 ## Check sign-in after a restart
 
 Use a separate test profile and the production build. Keep your credentials out of terminal commands, screen recordings and logs.
@@ -37,7 +43,8 @@ Build the production, `--fixtures` and `--preview` variants first. Each take boo
 ```powershell
 python tools/record.py welcome
 python tools/record.py example
+python tools/record.py themes
 python tools/record.py public
 ```
 
-Review the frames for unexpected content, permission prompts and loading states. With Playwright for Python, Microsoft Edge and FFmpeg installed, run `python tools/walkthrough.py`. If Gifsicle is on your path, the script optimizes each GIF losslessly. Use `--channel chrome` for Chrome or `--video-at 2.0` to pick another poster by time in seconds. Check the finished phone mockups and animated GIFs in `docs/media/` before committing. Keep raw frames and emulator profiles local.
+Review the frames for unexpected content, permission prompts and loading states. With Playwright for Python, Microsoft Edge and FFmpeg installed, run `python tools/walkthrough.py`. Use `--only settings themes theme-import` to rebuild just the appearance recordings. If Gifsicle is on your path, the script optimizes each GIF losslessly. Use `--channel chrome` for Chrome or `--video-at 2.0` to pick another poster by time in seconds. Check the finished phone mockups and animated GIFs in `docs/media/` before committing. Keep raw frames and emulator profiles local.

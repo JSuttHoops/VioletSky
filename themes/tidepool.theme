@@ -1,0 +1,10 @@
+{
+  "format": "violetsky.theme/1",
+  "name": "Tidepool",
+  "background": "#0B1920",
+  "surface": "#142933",
+  "text": "#F2FAFF",
+  "accent": "#67E5D3",
+  "like": "#FF829F",
+  "repost": "#88DFAC"
+}

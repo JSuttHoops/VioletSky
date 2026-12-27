@@ -6,13 +6,16 @@ directly. There is no guest microphone, Windows sound device or live account.
 from array import array
 from contextlib import contextmanager
 from pathlib import Path
+import os
+import re
 import statistics
 import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 
-from build import STORE_ASSET, check_store
+from build import STORE_ASSET, check_variant
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent.parent))
@@ -37,25 +40,47 @@ def until(fn, what, timeout=18):
 
 
 @contextmanager
-def guest_session():
+def guest_profile():
+    """A disposable disk shared only across boots inside this context."""
     host.CACHE = CACHE
     print("Checking the configured VioletOS image",flush=True)
-    qemu, bundle, _, identity = mainline.resolve(host)
     with tempfile.TemporaryDirectory(prefix="player-", dir=ROOT / "build") as tmp:
         state = Path(tmp)
+        identity = os.getenv("VIOLETSKY_TEST_GUEST")
+        if identity:
+            if not re.fullmatch("[a-f0-9]{64}", identity):
+                raise ValueError("Expected a verified vdev guest identity")
+            bundle = mainline.GUESTS / identity
+            qemu = mainline.QEMU
+            args = SimpleNamespace(qemu=None, bundle=bundle, state=state)
+            if host.resolve_launch(args) != (qemu, bundle, state, identity):
+                raise RuntimeError("Test guest or QEMU identity mismatch")
+        else:
+            qemu, bundle, _, identity = mainline.resolve(host)
         with host.StateLock(state):
             host.bind_profile(state, identity)
-            guest = mainline.launch(host, qemu, bundle, state)
-            try:
-                print("Starting a disposable guest",flush=True)
-                guest.wait_frame()
-                host.apply_studio_preferences(guest, timeout=120)
-                link = Channel(guest)
-                until(lambda: guest.keyboard.ready() and link.command(2).get("fg") == "home",
-                      "VioletOS didn't reach Home", 90)
-                yield link
-            finally:
-                guest.close()
+
+            @contextmanager
+            def boot():
+                guest = mainline.launch(host, qemu, bundle, state)
+                try:
+                    print("Starting a disposable guest",flush=True)
+                    guest.wait_frame()
+                    host.apply_studio_preferences(guest, timeout=120)
+                    link = Channel(guest)
+                    until(lambda: guest.keyboard.ready() and link.command(2).get("fg") == "home",
+                          "VioletOS didn't reach Home", 90)
+                    yield link
+                finally:
+                    guest.close()
+
+            yield boot
+
+
+@contextmanager
+def guest_session():
+    with guest_profile() as boot, boot() as link:
+        yield link
 
 
 class Trace:
@@ -135,9 +160,7 @@ class Trace:
 
 def test(link):
     program = (ROOT / "build/fixtures" / STORE_ASSET).read_bytes()
-    check_store(program)
-    if b"sky.example" not in program:
-        raise ValueError("Use python tools/build.py --fixtures")
+    check_variant(program, "fixtures")
     print("Installing the offline fixture",flush=True)
     receipt = link.install(APP, "VioletSky", program)
     if receipt["bytes"] != len(program):

@@ -78,19 +78,25 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--channel", default="msedge")
     cli.add_argument("--video-at", type=float, default=.2, help="Time in the clip for the poster")
+    cli.add_argument("--only", nargs="+", choices=["welcome", "reply", "settings", "video",
+                                                  "themes", "theme-import"],
+                     help="Rebuild specific recordings without changing the header or logo")
     args = cli.parse_args()
     MEDIA.mkdir(parents=True, exist_ok=True)
-    butterfly()
+    if not args.only:
+        butterfly()
     with sync_playwright() as pl:
         browser = pl.chromium.launch(channel=args.channel, headless=True)
         page = browser.new_page(viewport={"width": 392, "height": 832})
         page.goto(HANDSET)
         posters = {name: export(page, name, t) for name, t in [
-            ("welcome", .5), ("reply", 2.8), ("settings", .5), ("video", args.video_at)
-        ]}
-        page.set_viewport_size({"width": 1500, "height": 1040})
-        display(page, [SOURCE / "profile.png", posters["welcome"], posters["video"]],
-                MEDIA / "violetsky.png")
+            ("welcome", .5), ("reply", 2.8), ("settings", .5), ("video", args.video_at),
+            ("themes", 8.9), ("theme-import", 8.1)
+        ] if not args.only or name in args.only}
+        if not args.only:
+            page.set_viewport_size({"width": 1500, "height": 1040})
+            display(page, [SOURCE / "profile.png", posters["welcome"], posters["video"]],
+                    MEDIA / "violetsky.png")
         browser.close()
 
 

@@ -5,9 +5,20 @@ fn clock(t: u64) -> String {
     format!("{}:{:02}", t / 60_000, t / 1_000 % 60)
 }
 impl Ui {
+    /// Video controls sit on black even with a light theme.
+    pub(super) fn video_accent(&self, builtin: Color) -> Color {
+        if !self.custom {
+            return builtin;
+        }
+        if crate::theme::contrast(self.p.accent, BLACK) >= 6. {
+            self.p.accent
+        } else {
+            lerp(self.p.accent, WHITE, 0.60)
+        }
+    }
     pub(super) fn video(&mut self, v: &Snapshot, scrub: Option<u16>) {
         self.d.px.fill(BLACK);
-        let bright = 0xffd5c4ff;
+        let bright = self.video_accent(0xffd5c4ff);
         self.d.hit(SCREEN, A::Video(C::PlayPause));
         self.tool("x", 64, 130, 45, WHITE, A::Close);
         if let Some(error) = v.problem {
@@ -63,7 +74,7 @@ impl Ui {
         let w = self.d.width(&end, Mono, 24);
         self.d.label(672 - w, 1376, &end, Mono, 24, 0xffdfdfed);
         let y = 1454;
-        self.d.circle(360, y, 59, 0xffb499ff);
+        self.d.circle(360, y, 59, self.video_accent(0xffb499ff));
         self.tool(
             if v.finished {
                 "rotate-ccw"
@@ -75,7 +86,7 @@ impl Ui {
             360,
             y,
             48,
-            0xff1c1133,
+            if self.custom { BLACK } else { 0xff1c1133 },
             A::Video(C::PlayPause),
         );
         for (x, forward) in [(170, false), (550, true)] {
