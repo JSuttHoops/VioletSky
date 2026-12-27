@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>VioletSky · Moto G Play 2024</title>
+<style>
+* { box-sizing: border-box }
+body { height: 100vh; margin: 0; display: flex; justify-content: center; align-items: center }
+body.hero {
+  gap: 4.25vw;
+  background: radial-gradient(ellipse at 76% 0%, #fff9ff 1%, transparent 60%),
+              radial-gradient(ellipse at -8% 100%, #b3c6fa, transparent 67%),
+              linear-gradient(130deg, #edf0ff, #d9d0ff 52%, #c6b0ed);
+}
+.hero::before {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(circle, #7456bf52 1.5px, transparent 2px) 0 0/17px 17px;
+  mask-image: linear-gradient(139deg, black, transparent 23% 77%, black);
+}
+figure { margin: 0; width: 95%; container-type: inline-size }
+.hero figure { width: 26.6vw }
+.hero figure:nth-child(2) { width: 28.1vw; transform: translateY(-.8vw) }
+.phone {
+  width: 100%; position: relative; border-radius: 12.1cqw; padding: 5.2cqw 4.75cqw 12.23cqw;
+  background: linear-gradient(148deg, #c0d5ef, #344873 6%, #182444 12%, #4e6dac 38%, #192747 54%, #526fa3 67%, #1c2947 92%, #687f9f);
+  box-shadow: inset 0 .25cqw .12cqw .16cqw #ffffff40, inset 0 -.47cqw .25cqw #04091dbc, 0 0 0 .18cqw #11172b;
+}
+.hero .phone { filter: drop-shadow(0 2px 2px #171b405e) drop-shadow(0 17px 19px #19114250) }
+.phone::before {
+  content: ""; position: absolute; inset: .85cqw; border-radius: 11.45cqw;
+  background: linear-gradient(134deg, #16161a, #020305 40%, #0c0d0f); box-shadow: inset 0 0 0 .28cqw #353742;
+}
+.phone::after {
+  content: ""; position: absolute; left: 39%; right: 39%; top: 1.14cqw; height: .72cqw;
+  background: #191a20; border-top: .18cqw solid #07080d; border-radius: 0 0 .7cqw .7cqw;
+}
+.keys, .keys::after {
+  position: absolute; width: .84cqw; right: -.7cqw; top: 48cqw; height: 23cqw;
+  background: linear-gradient(90deg, #0b172e, #687eac 60%, #223357); border-radius: 0 .7cqw .7cqw 0;
+}
+.keys::after { content: ""; height: 15cqw; top: 31cqw; right: 0 }
+img {
+  display: block; width: 100%; aspect-ratio: 9/20; border-radius: 7.86cqw;
+  position: relative; box-shadow: 0 0 0 .15cqw #111, 0 -.15cqw .25cqw #333;
+}
+.lens {
+  position: absolute; left: 50%; top: 5.68cqw; transform: translateX(-50%);
+  width: 4.92cqw; height: 4.92cqw; border-radius: 50%;
+  background: radial-gradient(circle at 57% 39%, #435977 0 4%, #15223b 7%, #050911 17%, #07080c 24%, #000 62%);
+  box-shadow: 0 0 .28cqw .12cqw #04040644;
+}
+</style>
+<body>
+<template><figure><div class="phone"><span class="keys"></span><img alt="VioletSky on VioletOS"><span class="lens"></span></div></figure></template>
+<script>
+async function display(frames) {
+  if (frames.length !== document.images.length) {
+    document.querySelectorAll('figure').forEach(f => f.remove());
+    document.body.classList.toggle('hero', frames.length === 3);
+    for (const frame of frames) document.body.append(document.querySelector('template').content.cloneNode(true));
+  }
+  await Promise.all(frames.map(async (url, i) => {
+    const img = document.images[i];
+    img.src = url;
+    await img.decode();
+    if (img.naturalWidth !== 720 || img.naturalHeight !== 1600) throw Error('Expected a VioletOS framebuffer');
+  }));
+}
+</script>
+</body>
+</html>

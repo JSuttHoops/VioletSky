@@ -10,6 +10,10 @@ The default form calls Bluesky’s [createSession](https://docs.bsky.app/docs/ap
 
 Bluesky [recommends OAuth](https://atproto.com/guides/auth) for third-party clients. The private build uses the [loopback client](https://atproto.com/specs/oauth) exception to avoid hosting client metadata. It verifies the issuer, account and data server, uses PKCE and DPoP, and rotates tokens on refresh. Plan for a published client identity before public distribution.
 
+<p align="center">
+  <a href="media/welcome.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="media/welcome.png"><img src="media/welcome.gif" width="280" alt="The direct message switch and the two browser sign-in options."></picture></a>
+</p>
+
 ## Browser sign-in
 
 Choose **Other ways to sign in** and open the address on the same device as the browser you choose.

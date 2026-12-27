@@ -20,3 +20,24 @@ For audio and video, run `python tools/playback.py` after building with `--fixtu
 For live public data, use `cargo run --locked --example check` or build and install with `--preview`. The probe creates a short-lived, unused OAuth request and reads public data. The extra public-feed entry point only appears in that build. Test the production build separately with `python tools/build.py` then `python tools/emulator.py --test`. Never distribute a preview or fixture binary.
 
 Use fictional data for screenshots of private views. Never commit credentials, captures, build artifacts or local paths. Write down what you tested and what remains unverified. If you used a coding agent, include the model when practical.
+
+## Check sign-in after a restart
+
+Use a separate test profile and the production build. Keep your credentials out of terminal commands, screen recordings and logs.
+
+1. Install once and check for `"persisted": true`. Sign in on the device with an authorized test account. Turn **Direct messages** off for a read-only check.
+2. Scroll Following. Open the [public demo](https://bsky.app/profile/bsky.app/post/3n4dlnvtgi22g) through Search, wait for the progress bar to advance, then pause, drag the bar, expand and return to the thread.
+3. Go Home and reopen VioletSky. This can reuse the running process. Then restart the emulator on the same disk and launch the installed app again **without reinstalling**. Confirm the process is new.
+4. Refresh Following and open your own profile. Verify that new data loads and that **Settings → Accounts** still shows **Direct messages off**. The last page of Following can come from local storage, so seeing old posts alone doesn’t prove that sign-in worked.
+
+## Rebuild the README media
+
+Build the production, `--fixtures` and `--preview` variants first. Each take boots a fresh guest and leaves raw frames in `build/walkthrough/`. Only the public take reads Bluesky. It opens the demo post without signing in. The offline reply stays in the editor.
+
+```powershell
+python tools/record.py welcome
+python tools/record.py example
+python tools/record.py public
+```
+
+Review the frames for unexpected content, permission prompts and loading states. With Playwright for Python, Microsoft Edge and FFmpeg installed, run `python tools/walkthrough.py`. If Gifsicle is on your path, the script optimizes each GIF losslessly. Use `--channel chrome` for Chrome or `--video-at 2.0` to pick another poster by time in seconds. Check the finished phone mockups and animated GIFs in `docs/media/` before committing. Keep raw frames and emulator profiles local.

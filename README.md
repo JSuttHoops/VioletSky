@@ -1,35 +1,48 @@
-# VioletSky
+# <img src="docs/media/violetsky.svg" width="40" height="40" alt="" align="middle"> VioletSky
 
-A native Rust client for [Bluesky](https://bsky.app) on [VioletOS](https://github.com/Immortal-Protocols/VioletOS). Use your existing Bluesky-hosted account. No server, API key or separate social network is required.
+VioletSky is a native [Bluesky](https://bsky.app) client for [VioletOS](https://github.com/Immortal-Protocols/VioletOS), written in Rust. Sign in with your existing Bluesky account to read your feeds, write posts and watch videos. You don’t need a server or an API key.
 
-**Private preview.** Tested in the VioletOS ARM64 emulator on Windows. Handset testing is pending.
+[![Bluesky’s public profile, VioletSky’s sign-in screen and a video playing in a thread on three Moto G Play 2024 mockups.](docs/media/violetsky.png)](docs/media/violetsky.png)
+
+> **Private preview**
+>
+> I’ve tested sign-in, Following, profiles and [video playback](docs/video.md#emulator-results) in the ARM64 VioletOS emulator on Windows. A full reboot brought back the account and loaded new posts without asking for the password again. I’m still waiting for my Violet Phone to test it on the handset.
 
 ## Sign in
 
-Enter your handle or email and your usual Bluesky password. Tap **Sign in**. If Bluesky asks for an email code, enter it on the next screen. Leave **Direct messages** on to use your inbox here. Turn it off to stop chat requests from this app.
+Enter your handle or email and your Bluesky password. Tap **Sign in**. If Bluesky sends an email code, enter it on the next screen. You can also use an [app password](https://bsky.app/settings/app-passwords) or choose **Other ways to sign in** for browser authorization.
 
-VioletSky keeps your session in encrypted storage when the VioletOS vault is available. The operating system handles the device lock. VioletSky never reads your phone PIN or saves your Bluesky password. If an installation lacks vault access, you can keep the session in memory or choose a local passphrase under **Accounts**.
+Leave **Direct messages** on to use your inbox in VioletSky. Turn it off to stop chat requests on this device. You can change this later under **Settings → Accounts**. The switch doesn’t change who can message you on Bluesky.
 
-**Other ways to sign in** includes browser authorization. You can also use a [Bluesky app password](https://bsky.app/settings/app-passwords) in the regular password field. You only need one password. [Sign-in options and tradeoffs](docs/accounts.md)
+VioletSky saves your session using the VioletOS credential vault and discards the password after sign-in. If the vault is unavailable, the session lasts until the app closes unless you set a local passphrase.
 
-## What you can do
+[Watch the sign-in walkthrough](docs/media/welcome.gif) · [Compare sign-in options](docs/accounts.md)
 
-- Switch between Following, Discover and your pinned feeds. Open a thread, view profiles or search for people and posts. Paste a Bluesky link into Search to go straight to it.
-- [Watch videos](docs/video.md) in posts. They play muted when you stop scrolling. Tap to pause, tap the speaker for sound or expand the video to use the 10-second controls.
-- Write posts, threads, quotes and replies with the VioletOS keyboard. Attach photos, add alt text and keep local drafts.
-- Follow accounts, like, repost, bookmark and share posts. Browse lists, starter packs and notifications.
-- Read and send messages, react, review requests and mute conversations. Turn message access off in Accounts.
-- Mute words or accounts, block, report and manage what appears on your timeline. Choose a theme, text size, reduced motion or data saver.
+## Using VioletSky
 
-## Video and mobile data
+<p align="center">
+  <a href="docs/media/reply.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/reply.png"><img src="docs/media/reply.gif" width="32%" alt="Writing a reply with the VioletOS keyboard and adding a second post."></picture></a>
+  <a href="docs/media/video.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/video.png"><img src="docs/media/video.gif" width="32%" alt="A video playing inside a post, paused, expanded and resumed in the thread."></picture></a>
+  <a href="docs/media/settings.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/settings.png"><img src="docs/media/settings.gif" width="32%" alt="Switching between Dim, Light and Black themes and turning autoplay off and on."></picture></a>
+</p>
 
-VioletSky streams one video at a time. You can start watching before the whole video arrives. It keeps a short buffer in memory and saves no video files.
+*These recordings use a fictional account for replies and settings, and [Bluesky’s public demo](https://bsky.app/profile/bsky.app/post/3n4dlnvtgi22g) for playback. Open a recording to see it at full size.*
 
-Open your avatar → **Settings**. Turn off **Autoplay videos** to load clips only when you tap them. **Data saver** requests a smaller stream when available. Both playback modes can use mobile data.
+- **Feeds.** Switch between Following, Discover and pinned feeds. Search for people or posts, or paste a Bluesky link to open a thread or profile.
+- **Posts.** Write replies, quotes and threads with the VioletOS keyboard. Add photos and alt text, or save a draft on your phone.
+- **Video.** One visible video starts muted when you stop scrolling. Tap to pause, drag the progress bar to seek or expand for 10-second skips. [Videos stream in short chunks](docs/video.md) without saving a file to your phone.
+- **Community.** Follow people, repost, bookmark and share. Browse starter packs, lists and notifications. Review message requests, mute conversations and block or report accounts.
+- **Settings.** Choose Dim, Light or Black, adjust text size and reduce motion. Turn off **Autoplay videos** to play only on tap. **Data saver** requests a smaller stream when available.
 
-## Build on Windows
+This preview doesn’t support video uploads, live streams, captions, background playback or push notifications. Browser sign-in uses a development flow.
 
-Use Rust stable, Python 3.12 or newer, Git and Docker Desktop with Linux containers. Docker builds the video decoder. Run these commands in the repository root.
+## What is VioletOS?
+
+[VioletOS](https://github.com/Immortal-Protocols/VioletOS) is the open-source operating system for the [Violet Phone](https://tellviolet.com/). VioletSky uses its keyboard and credential vault. It [requests network access, the camera and audio output](manifest.txt) to connect to Bluesky, take photos and play sound.
+
+## Build and run on Windows
+
+Install Rust stable, Python 3.12 or newer, Git and Docker Desktop with Linux containers. Docker builds the video decoder. Run these commands from the repository root.
 
 ```powershell
 rustup target add aarch64-unknown-linux-musl
@@ -38,12 +51,8 @@ cargo test --locked --all-features --all-targets
 python tools/build.py
 ```
 
-The preparation step fetches a [pinned VioletOS SDK](https://github.com/Immortal-Protocols/VioletOS/tree/f463ad0a553aa2a6525db57d155348500a086d3d) and installs Zig 0.14.1 under `build/`. To reuse an existing checkout or toolchain, set `VIOLETOS_SRC` or `VIOLETSKY_ZIG`. The build checks the static executable, manifest and size, then writes `build/release/violetsky-aarch64.elf`.
+The build uses a [pinned VioletOS SDK](https://github.com/Immortal-Protocols/VioletOS/tree/f463ad0a553aa2a6525db57d155348500a086d3d) and Zig 0.14.1. It checks the permissions and size of `build/release/violetsky-aarch64.elf`. To reuse a local checkout or toolchain, set `VIOLETOS_SRC` or `VIOLETSKY_ZIG`.
 
-## Test on VioletOS
+For the Windows emulator, place this repository under `apps/violetsky` in a prepared VioletOS development workspace. Start the emulator, then run `python tools/emulator.py` from the app folder. Check that the install reports `"persisted": true` before signing in. Keep the same app identity across updates so the vault can reopen your session.
 
-In a prepared VioletOS development workspace, put the repository under `apps/violetsky` and start the emulator. From this folder, run `python tools/emulator.py` to install the production executable. Keep the same app identity across updates so the credential vault can reopen your saved session.
-
-VioletSky publishes photos and text. Video uploads, live streams, background playback and push notifications aren’t included. Browser authorization uses the development loopback flow. The [account guide](docs/accounts.md) explains what works without a server.
-
-See [development and testing](CONTRIBUTING.md), [design references](docs/design.md) and [third-party notices](THIRD_PARTY.txt).
+[Development and testing](CONTRIBUTING.md) · [Design references](docs/design.md) · [Third-party notices](THIRD_PARTY.txt)

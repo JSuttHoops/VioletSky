@@ -23,6 +23,19 @@ Limits include 6 MiB per segment, 512 segments, 15 minutes and 983,040 pixels pe
 2. For a live check, build with `--preview` and install with `python tools/emulator.py --preview`. Choose **Test public feeds** and open [this Bluesky demo](https://bsky.app/profile/bsky.app/post/3n4dlnvtgi22g) through Search. The clip has no audio. Check for motion in the post, pause, expand, close and check that it stays paused. Replay it. Turn off autoplay and confirm that only a tap starts a video.
 3. Test sound, interruptions, mobile data use and power consumption on a handset before making performance claims.
 
+## Emulator results
+
+On Windows, the ARM64 production build opened [Bluesky’s silent demo](https://bsky.app/profile/bsky.app/post/3n4dlnvtgi22g) from a signed-in account. The video played in the post, replayed after reaching the end and stayed paused when expanded after a seek. Closing the expanded player kept the position. Startup time varied with buffering and emulator load.
+
+The separate offline test used synthetic clips and the guest’s virtual speaker. Both formats started muted, produced sound when unmuted and stayed quiet while paused and seeking. Each row covers six matched flashes and pulses in one run.
+
+| Test | Median absolute offset | Largest observed offset |
+| --- | ---: | ---: |
+| MPEG-TS in a post | 45 ms | 61 ms |
+| Fragmented MP4 in the expanded player | 49 ms | 82 ms |
+
+These measurements cover the virtual screen and speaker. Handset playback, Bluetooth latency and battery use still need testing.
+
 ## FFmpeg source and relinking
 
 The ARM64 app links libavcodec, libavformat, libavutil and libswresample from [FFmpeg 8.1.4](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz) under the [GNU LGPL 2.1 or later](../licenses/FFmpeg-LGPL-2.1.txt). The build leaves FFmpeg’s source unchanged. [tools/media.py](../tools/media.py) verifies the source archive, adapts VioletOS’s C interface and inserts [packet ordering](../tools/packets.h). [tools/media.sh](../tools/media.sh) contains the exact configuration.
