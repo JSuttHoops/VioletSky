@@ -234,3 +234,42 @@ fn custom_hit_targets_work_with_large_text_and_reduced_motion() {
     assert_eq!(ui.d.at(300, 1475), Some(A::Theme(T::Save)));
     assert_eq!(a.settings().palette(), old);
 }
+
+#[test]
+fn live_appearance_keeps_manual_theme_and_invalidates_only_size_changes() {
+    use crate::app::SystemAppearance;
+    let mut a = App::new();
+    a.gate = None;
+    a.occupied = false;
+    a.user.settings.custom_theme =
+        Some(crate::theme::Theme::decode(include_bytes!("../../themes/tidepool.theme")).unwrap());
+    let manual = a.palette();
+    a.act(A::Push(Page::Settings));
+    let mut ui = Ui::new();
+    ui.paint(&mut a);
+    assert_eq!(ui.d.at(640, 650), Some(A::Setting(12)));
+    assert_eq!(ui.d.at(400, 390), Some(A::Push(Page::Moderation)));
+    assert_eq!(ui.d.at(300, 805), Some(A::Setting(4)));
+    a.tabs[0][0].heights = vec![250];
+    a.system = SystemAppearance::new(false, "100%", false);
+    a.act(A::Setting(12));
+    ui.paint(&mut a);
+    assert_eq!(ui.p, Palette::get(1));
+    assert_eq!(a.tabs[0][0].heights, vec![250]);
+    assert!(ui.d.at(300, 805).is_none());
+    a.system = SystemAppearance::new(true, "125%", true);
+    ui.paint(&mut a);
+    assert_eq!(ui.p, Palette::get(0));
+    assert!(a.tabs[0][0].heights.is_empty());
+    assert!(ui.reduce);
+    assert_eq!(ui.sz, 36);
+    a.act(A::Setting(12));
+    ui.paint(&mut a);
+    assert_eq!(ui.p, manual);
+    assert_eq!(ui.sz, 31);
+    assert!(!ui.reduce);
+    a.act(A::Setting(12));
+    a.act(A::Setting(2));
+    assert!(!a.settings().follow_system);
+    assert_eq!(a.palette(), Palette::get(2));
+}

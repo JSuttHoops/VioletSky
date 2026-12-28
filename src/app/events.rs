@@ -148,6 +148,9 @@ impl App {
         if !matches!(event, Ok(Event::Warning(_) | Event::ScopeChanged)) {
             if let Some(kind) = self.active.remove(&seq) {
                 if let Err(e) = &event {
+                    if *e != crate::auth::CANCELLED {
+                        self.feedback = Some("error");
+                    }
                     if kind == Pending::Publish {
                         self.remember_draft(false);
                     }
@@ -285,7 +288,16 @@ impl App {
                 v.error = None;
                 v.last = now.max(1);
             }
-            Ok(Event::Applied(result)) => self.applied(*result),
+            Ok(Event::Applied(result)) => {
+                use crate::api::Outcome::*;
+                self.feedback = match result.as_ref() {
+                    Published(_) | Reported | Message(_, _, true) => Some("success"),
+                    Like(..) | Repost(..) | Bookmark(..) | Follow(..) | Mute(..) | Block(..)
+                    | Deleted(_) => Some("commit"),
+                    _ => None,
+                };
+                self.applied(*result)
+            }
             Ok(Event::ScopeChanged) => {
                 self.user.chat_granted = false;
                 self.message_access(false);
@@ -328,6 +340,7 @@ impl App {
                     self.field = Some(Field::Password)
                 }
                 if e != crate::auth::CANCELLED {
+                    self.feedback = Some("error");
                     self.error = Some(e)
                 }
                 self.clean_secrets();
@@ -379,14 +392,6 @@ impl App {
         }
     }
     pub(super) fn save_settings(&mut self) {
-        for v in self
-            .tabs
-            .iter_mut()
-            .flatten()
-            .chain(self.saved_tabs.values_mut())
-        {
-            v.heights.clear()
-        }
         if !self.preview {
             self.issue(Job::Settings(Box::new(self.user.settings.clone())));
         }

@@ -1,36 +1,106 @@
 //! Tap the target that was under the finger at touch down. Vertical movement
 //! scrolls, a horizontal swipe on Home changes feeds and an edge swipe goes back.
+use crate::physics::scroll::{self, Scroller};
 use crate::{
     app::{Action, App, Page, Sheet},
     draw::Draw,
 };
+use std::time::Instant;
+
 #[derive(Default)]
 pub struct Gesture {
     down: Option<(i32, i32, Action)>,
-    last_y: i32,
-    sampled: u64,
-    velocity: f32,
+    travel: Option<Travel>,
     drag: bool,
-    last: u64,
+    last_y: i32,
     pub pull: i32,
+}
+struct Travel {
+    list: Scroller,
+    // Direct messages keep their offset relative to the bottom.
+    direction: i32,
+    pos: i32,
+    owner: (usize, usize, usize, u64),
+}
+impl Travel {
+    fn owner(a: &App) -> (usize, usize, usize, u64) {
+        (a.tab, a.tabs[a.tab].len(), a.feed_index, a.generation)
+    }
+    fn new(a: &App) -> Self {
+        let direction = if matches!(
+            a.view().page,
+            Page::Stream(crate::model::Stream::Messages(_))
+        ) {
+            -1
+        } else {
+            1
+        };
+        let mut list = Scroller::new(1., 0.);
+        list.set(a.view().y as f32 / 2.);
+        Self {
+            list,
+            direction,
+            pos: a.view().y,
+            owner: Self::owner(a),
+        }
+    }
+    fn resize(&mut self, a: &App) {
+        self.list.resize(
+            (a.keys_top - 256).clamp(220, 1200) as f32 / 2.,
+            a.view().extent as f32 / 2.,
+        );
+    }
+    fn apply(&mut self, a: &mut App) {
+        let y = (self.list.shown() * 2.).round() as i32;
+        let pos = y.clamp(0, a.view().extent);
+        if pos != a.view().y {
+            a.scroll((pos - a.view().y) * self.direction);
+        }
+        self.pos = pos;
+        let stretch = if a.appearance().reduced || !matches!(a.view().page, Page::Stream(_)) {
+            0
+        } else {
+            y - pos
+        };
+        if a.stretch != stretch {
+            a.stretch = stretch;
+            a.dirty = true;
+        }
+    }
 }
 impl Gesture {
     pub fn touching(&self) -> bool {
         self.down.is_some()
     }
     pub fn moving(&self) -> bool {
-        self.velocity.abs() > 0.07 && self.down.is_none()
+        self.travel.as_ref().is_some_and(|t| t.list.moving())
+    }
+    pub fn reset(&mut self, a: &mut App) {
+        a.dirty |= a.stretch != 0 || self.pull != 0;
+        a.stretch = 0;
+        *self = Self::default();
     }
     pub fn tick(&mut self, a: &mut App) {
-        if self.moving() {
-            let dt = a.now.saturating_sub(self.last).min(55) as f32;
-            a.scroll((self.velocity * dt).round() as i32);
-            self.velocity *= (-dt / 224.).exp();
-            if a.view().y == 0 || a.view().y == a.view().extent || a.settings().reduced {
-                self.velocity = 0.
+        let Some(travel) = &mut self.travel else {
+            return;
+        };
+        if a.gate.is_some()
+            || a.sheet.is_some()
+            || travel.owner != Travel::owner(a)
+            || travel.pos != a.view().y
+            || (a.appearance().reduced && travel.list.moving())
+        {
+            self.reset(a);
+            return;
+        }
+        if travel.list.moving() {
+            travel.resize(a);
+            travel.list.step(Instant::now());
+            travel.apply(a);
+            if crate::physics::ticked() {
+                a.feedback = Some("tick");
             }
         }
-        self.last = a.now
     }
     pub fn touch(
         &mut self,
@@ -41,11 +111,26 @@ impl Gesture {
         y: i32,
         ts: u64,
     ) -> Option<Action> {
-        let t = if ts > 0 { ts / 1000 } else { a.now };
+        let now = Instant::now();
+        let t = scroll::stamp(ts, now);
         if kind == 1 {
-            let stop = self.moving() && self.velocity.abs() > 0.8;
+            self.tick(a);
+            let stop = self.moving();
+            if !stop {
+                self.travel = None;
+            }
+            if a.gate.is_none()
+                && a.sheet.is_none()
+                && (a.view().extent > 0 || matches!(a.view().page, Page::Stream(_)))
+            {
+                let travel = self.travel.get_or_insert_with(|| Travel::new(a));
+                travel.resize(a);
+                travel.list.down((y * travel.direction) as f32 / 2., t, now);
+            } else {
+                self.travel = None;
+            }
             self.drag = false;
-            self.velocity = 0.;
+            self.last_y = y;
             self.pull = 0;
             self.down = Some((
                 x,
@@ -56,8 +141,7 @@ impl Gesture {
                     d.at(x, y).unwrap_or(Action::None)
                 },
             ));
-            self.last_y = y;
-            self.sampled = t;
+
             return None;
         }
         let (x0, y0, act) = self.down.as_ref()?;
@@ -99,24 +183,30 @@ impl Gesture {
         if dx.abs() > 18 || dy.abs() > 18 {
             self.drag = true
         }
-        if self.drag && dy.abs() > dx.abs() && a.gate.is_none() && a.sheet.is_none() {
-            let delta = self.last_y - y;
-            if a.view().y == 0
-                && dy > 0
-                && !matches!(
-                    a.view().page,
-                    Page::Stream(crate::model::Stream::Messages(_))
-                )
-            {
-                self.pull = dy.min(210);
-                a.dirty = true
+        if let Some(travel) = &mut self.travel {
+            if self.drag && dy.abs() > dx.abs() && a.gate.is_none() && a.sheet.is_none() {
+                travel.resize(a);
+                // A stationary lift must not erase the last moving sample.
+                if kind != 3 || y != self.last_y {
+                    travel.list.moved((y * travel.direction) as f32 / 2., t);
+                    self.last_y = y;
+                }
+                travel.apply(a);
+                if travel.direction > 0 && matches!(a.view().page, Page::Stream(_)) {
+                    let pull = (-travel.list.offset() * 2.).clamp(0., 210.) as i32;
+                    if self.pull < 128 && pull >= 128 {
+                        a.feedback = Some("tick");
+                    }
+                    self.pull = pull;
+                    a.dirty = true;
+                }
             }
-            if delta != 0 {
-                let dt = t.saturating_sub(self.sampled).clamp(6, 120) as f32;
-                self.velocity = (self.velocity * 0.45 + 0.55 * delta as f32 / dt).clamp(-5., 5.);
-                a.scroll(delta);
-                self.last_y = y;
-                self.sampled = t
+            if kind == 3 {
+                travel.list.up(t, now);
+                if a.appearance().reduced {
+                    self.travel = None;
+                    a.stretch = 0;
+                }
             }
         }
         if kind != 3 {
@@ -170,16 +260,13 @@ impl Gesture {
             {
                 action = Action::Refresh
             }
-            if t.saturating_sub(self.sampled) > 90 || a.settings().reduced {
-                self.velocity = 0.
-            }
         }
         self.pull = 0;
         a.dirty = true;
         if action == Action::None {
             return None;
         }
-        self.velocity = 0.;
+        self.reset(a);
         Some(action)
     }
 }
@@ -190,6 +277,51 @@ mod tests {
     use crate::draw::R;
     use crate::video::Control;
 
+    #[test]
+    fn scrolling_stops_on_touch_or_reduced_motion_and_never_changes_tabs() {
+        let mut a = App::new();
+        a.gate = None;
+        a.view_mut().extent = 4500;
+        let mut d = Draw::new();
+        d.hit(R(0, 0, 720, 1600), Action::Drawer);
+        for reduced in [false, true] {
+            a.user.settings.reduced = reduced;
+            let mut g = Gesture::default();
+            let start = a.view().y;
+            g.touch(&mut a, &d, 1, 300, 1050, 1_000);
+            g.touch(&mut a, &d, 2, 300, 910, 41_000);
+            g.touch(&mut a, &d, 3, 300, 750, 81_000);
+            assert_eq!(a.view().y, start + 280);
+            assert_eq!(g.moving(), !reduced);
+            if !reduced {
+                g.touch(&mut a, &d, 1, 325, 800, 100_000);
+                assert!(!g.moving());
+                assert_eq!(g.touch(&mut a, &d, 3, 325, 800, 156_000), None);
+            }
+            assert_eq!(a.tab, 0);
+        }
+    }
+    #[test]
+    fn pull_only_refreshes_the_normal_timeline_and_chat_scrolls_in_reverse() {
+        let mut a = App::new();
+        a.gate = None;
+        let d = Draw::new();
+        let mut g = Gesture::default();
+        g.touch(&mut a, &d, 1, 300, 410, 1_000);
+        g.touch(&mut a, &d, 2, 300, 920, 80_000);
+        assert!(g.pull >= 128);
+        assert_eq!(a.take_feedback(), Some("tick"));
+        assert_eq!(
+            g.touch(&mut a, &d, 3, 300, 920, 100_000),
+            Some(Action::Refresh)
+        );
+        assert_eq!((a.stretch, a.view().y), (0, 0));
+        a.view_mut().page = Page::Stream(crate::model::Stream::Messages("test".into()));
+        a.view_mut().extent = 1600;
+        g.touch(&mut a, &d, 1, 300, 410, 110_000);
+        assert_eq!(g.touch(&mut a, &d, 3, 300, 920, 200_000), None);
+        assert_eq!(a.view().y, 490);
+    }
     #[test]
     fn feed_scrub_locks_the_first_drag_axis() {
         let mut d = Draw::new();
@@ -202,7 +334,7 @@ mod tests {
         assert_eq!(touch(1, 205, 890, 1), None);
         assert_eq!(touch(2, 214, 790, 100), None);
         assert_eq!(touch(3, 480, 811, 200), None);
-        assert_eq!(a.view().y, 100);
+        assert_eq!(a.view().y, 80);
         assert_eq!(a.scrub, None);
         assert_eq!(g.touch(&mut a, &d, 1, 200, 900, 301_000), None);
         g.touch(&mut a, &d, 2, 309, 900, 350_000);
@@ -211,6 +343,6 @@ mod tests {
             g.touch(&mut a, &d, 3, 400, 700, 401_000),
             Some(Action::Video(Control::Seek(500)))
         );
-        assert_eq!(a.view().y, 100);
+        assert_eq!(a.view().y, 80);
     }
 }

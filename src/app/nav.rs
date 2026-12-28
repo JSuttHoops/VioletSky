@@ -372,6 +372,20 @@ impl App {
         if self.occupied && !matches!(action, A::Back | A::Close | A::None) {
             return;
         }
+        // State changes that need a network reply get feedback on confirmation.
+        self.feedback = match &action {
+            A::Setting(_) | A::ToggleChat | A::Theme(ThemeAction::Apply(_)) => Some("commit"),
+            A::Tab(_) | A::View(_) | A::Feed(_) | A::Theme(ThemeAction::Select(_)) => Some("tick"),
+            A::Submit
+            | A::NewPost
+            | A::NewChat
+            | A::Video(_)
+            | A::Play(_)
+            | A::Refresh
+            | A::Send => Some("press"),
+            A::Sheet(sheet) if matches!(**sheet, Sheet::SignOut) => Some("warning"),
+            _ => None,
+        };
         match action {
             A::None => (),
             A::Back => self.back(),
@@ -479,8 +493,12 @@ impl App {
             A::Theme(op) => self.theme_action(op),
             A::Setting(i) => {
                 let pref = &mut self.user.settings;
+                if pref.follow_system && matches!(i, 3..=6) {
+                    return;
+                }
                 match i {
                     0..=2 => {
+                        pref.follow_system = false;
                         pref.theme = i;
                         pref.custom_theme = None
                     }
@@ -491,6 +509,7 @@ impl App {
                     9 => pref.hide_replies = !pref.hide_replies,
                     10 => pref.hide_reposts = !pref.hide_reposts,
                     11 => pref.disable_autoplay = !pref.disable_autoplay,
+                    12 => pref.follow_system = !pref.follow_system,
                     _ => return,
                 }
                 if i == 11 {

@@ -207,13 +207,14 @@ impl App {
                 }
             }
             T::New if *page == Page::Themes => {
-                self.open_theme_editor(Theme::new(self.settings().palette()), None, false)
+                self.open_theme_editor(Theme::new(self.palette()), None, false)
             }
             T::Apply(i) | T::Edit(i) if *page == Page::Themes => {
                 let Some(entry) = self.studio.library.entries.get(i).cloned() else {
                     return;
                 };
                 if op == T::Apply(i) {
+                    self.user.settings.follow_system = false;
                     self.user.settings.custom_theme = Some(entry.theme);
                     self.save_settings();
                 } else {
@@ -291,7 +292,11 @@ impl App {
         update.change.select(&mut self.user.settings.custom_theme);
         let message = match update.change {
             FileChange::Scanned => return,
-            FileChange::Saved(_) => "Theme saved and applied",
+            FileChange::Saved(_) => {
+                self.user.settings.follow_system = false;
+                self.feedback = Some("success");
+                "Theme saved and applied"
+            }
             FileChange::Deleted(_) => "Theme deleted",
         };
         if !self.hidden {

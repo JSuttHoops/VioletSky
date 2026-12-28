@@ -45,6 +45,10 @@ fn style(face: Face, size: i32) -> (usize, i32) {
 }
 
 impl Fonts {
+    pub(super) fn clear_sizes(&mut self) {
+        self.glyphs.clear();
+        self.mask_bytes = 0;
+    }
     fn font(&mut self, family: usize) -> &Font {
         self.faces[family].get_or_insert_with(|| {
             Font::from_bytes(
@@ -63,8 +67,7 @@ impl Fonts {
     }
     pub fn get(&mut self, face: Face, size: i32, ch: char) -> &Glyph {
         let (family, px) = style(face, size);
-        self.font(family);
-        let font = self.faces[family].as_ref().unwrap();
+        let font = self.font(family);
         // Keep unsupported input out of the cache, even in long custom names.
         let ch = if !ch.is_control() && (font.has_glyph(ch) || ch as u32 <= 0xffff) {
             ch
@@ -72,9 +75,9 @@ impl Fonts {
             '?'
         };
         if self.glyphs.len() >= MAX_GLYPHS || self.mask_bytes >= MASK_BUDGET {
-            self.glyphs.clear();
-            self.mask_bytes = 0;
+            self.clear_sizes();
         }
+        let font = self.faces[family].as_ref().unwrap();
         self.glyphs.entry((family, px, ch)).or_insert_with(|| {
             if !font.has_glyph(ch) {
                 if let Some(g) = self.fallback.rasterize(ch, px) {
@@ -178,6 +181,17 @@ mod tests {
         assert_eq!(f.get(Sans, 25, '📷').coverage, missing);
         assert_ne!(f.get(Sans, 25, 'é').coverage, missing);
         assert_eq!(f.glyphs.len(), 4);
+    }
+
+    #[test]
+    fn size_changes_reuse_parsed_outlines_and_drop_masks() {
+        let mut f = Fonts::default();
+        f.get(Sans, 31, 'a');
+        assert!(f.mask_bytes > 0);
+        f.clear_sizes();
+        assert_eq!(f.mask_bytes, 0);
+        assert!(f.glyphs.is_empty());
+        assert!(f.faces[0].is_some());
     }
 
     #[test]

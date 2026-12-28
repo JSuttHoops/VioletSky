@@ -403,7 +403,7 @@ impl Ui {
         }
     }
     pub(super) fn messages(&mut self, a: &App, top: i32, bottom: i32, heights: &mut [i32]) -> i32 {
-        let mut y = bottom - 28 + a.view().y;
+        let mut y = bottom - 28 + a.view().y + a.stretch;
         if let Some((id, line, _)) = &a.outbox {
             if a.channel.as_ref().is_some_and(|c| &c.id == id) {
                 let label = if line.is_empty() {
@@ -489,7 +489,7 @@ impl Ui {
                 heights[i] = initial_y - y
             }
         }
-        (top - y + a.view().y).max(0)
+        (top - y + a.view().y + a.stretch).max(0)
     }
     pub(super) fn chat_field(&mut self, a: &App, top: i32) {
         if a.channel.as_ref().is_some_and(|c| c.request) {

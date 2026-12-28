@@ -128,6 +128,9 @@ impl Draw {
             .find(|(r, _)| r.contains(x, y))
             .map(|(_, a)| a.clone())
     }
+    pub fn clear_sizes(&mut self) {
+        self.fonts.clear_sizes();
+    }
     pub fn trim(&mut self) {
         self.rails = rail::Rails::default();
         self.fonts = Fonts::default();

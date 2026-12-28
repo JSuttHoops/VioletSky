@@ -198,19 +198,23 @@ impl Ui {
                     true,
                 );
                 self.menu_line(296, "shield", "Moderation", A::Push(Page::Moderation), true);
+                let sync = a.settings().follow_system;
+                let look = a.appearance();
                 self.rule(24, 407);
                 self.d.label(34, 470, "Appearance", Strong, 31, p.fg);
-                if let Some(theme) = &a.settings().custom_theme {
+                if sync {
+                    self.d.right(681, 470, "System", Strong, 26, p.accent);
+                } else if let Some(theme) = &a.settings().custom_theme {
                     let name = self.d.fit_text(&theme.name, Strong, 28, 398);
                     self.d.right(681, 470, &name, Strong, 28, p.accent);
                 }
                 self.tabs(
                     &["Dim", "Light", "Black", "Custom"],
                     505,
-                    if a.settings().custom_theme.is_some() {
+                    if !sync && a.settings().custom_theme.is_some() {
                         3
                     } else {
-                        a.settings().theme as usize
+                        look.theme as usize
                     },
                     |i| {
                         if i == 3 {
@@ -220,15 +224,38 @@ impl Ui {
                         }
                     },
                 );
-                self.d.label(34, 673, "Post text size", Strong, 31, p.fg);
-                self.tabs(
-                    &["Standard", "Small", "Large"],
-                    709,
-                    a.settings().text_size as usize,
-                    |i| A::Setting(i as u8 + 3),
-                );
+                self.d.label(34, 650, "Follow VioletOS", Sans, 31, p.fg);
+                self.toggle(639, 650, sync);
+                self.d.hit(R(14, 601, 692, 98), A::Setting(12));
+                if sync {
+                    self.d.label(
+                        34,
+                        735,
+                        "Colors, text size and motion follow your phone.",
+                        Sans,
+                        27,
+                        p.fg,
+                    );
+                    self.d.label(
+                        34,
+                        785,
+                        "Choose a theme to switch to manual settings.",
+                        Sans,
+                        26,
+                        p.dim,
+                    );
+                    self.rule(24, 844);
+                } else {
+                    self.d.label(34, 740, "Post text size", Strong, 31, p.fg);
+                    self.tabs(
+                        &["Standard", "Small", "Large"],
+                        765,
+                        look.text_size as usize,
+                        |i| A::Setting(i as u8 + 3),
+                    );
+                }
                 for (i, (name, on)) in [
-                    ("Reduce motion", a.settings().reduced),
+                    ("Reduce motion", look.reduced),
                     ("Data saver", a.settings().data_saver),
                     ("Disable haptics", a.settings().quiet),
                     ("Hide replies on Home", a.settings().hide_replies),
@@ -238,10 +265,21 @@ impl Ui {
                 .into_iter()
                 .enumerate()
                 {
-                    let y = 880 + i as i32 * 95;
+                    let y = 908 + i as i32 * 90;
+                    if i == 0 && sync {
+                        self.d.label(34, y, "Post text", Sans, 31, p.fg);
+                        let size = ["Standard", "Small", "Large"][look.text_size as usize];
+                        let status = if look.reduced {
+                            format!("{size} · Reduced motion")
+                        } else {
+                            size.to_string()
+                        };
+                        self.d.right(681, y, &status, Sans, 28, p.dim);
+                        continue;
+                    }
                     self.d.label(34, y, name, Sans, 31, p.fg);
                     self.toggle(639, y, on);
-                    self.d.hit(R(14, y - 46, 692, 92), A::Setting(i as u8 + 6))
+                    self.d.hit(R(14, y - 45, 692, 90), A::Setting(i as u8 + 6))
                 }
                 self.menu_line(1420, "log-out", "Sign out", A::sheet(Sheet::SignOut), false)
             }

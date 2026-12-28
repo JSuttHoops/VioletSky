@@ -319,6 +319,10 @@ pub struct BrowserStep {
     pub expires: u64,
 }
 pub struct App {
+    pub system: SystemAppearance,
+    /// Draw-only displacement outside the timeline, never part of saved offsets.
+    pub stretch: i32,
+    pub feedback: Option<&'static str>,
     pub gate: Option<Gate>,
     pub occupied: bool,
     pub mode: Mode,
@@ -423,6 +427,9 @@ impl App {
             password: Zeroizing::default(),
             pass: Zeroizing::default(),
             confirm: Zeroizing::default(),
+            system: SystemAppearance::default(),
+            stretch: 0,
+            feedback: None,
             user: User::default(),
             others: vec![],
             preview: false,
@@ -490,8 +497,32 @@ impl App {
     pub fn view_mut(&mut self) -> &mut View {
         self.tabs[self.tab].last_mut().expect("tab root")
     }
+    pub fn appearance(&self) -> SystemAppearance {
+        let s = self.settings();
+        if s.follow_system {
+            self.system
+        } else {
+            SystemAppearance {
+                theme: s.theme,
+                text_size: s.text_size,
+                reduced: s.reduced,
+            }
+        }
+    }
+    pub fn palette(&self) -> crate::theme::Palette {
+        if self.settings().follow_system {
+            crate::theme::Palette::get(self.system.theme)
+        } else {
+            self.settings().palette()
+        }
+    }
     pub fn settings(&self) -> &Settings {
         &self.user.settings
+    }
+    pub fn take_feedback(&mut self) -> Option<&'static str> {
+        self.feedback
+            .take()
+            .filter(|_| !self.hidden && !self.settings().quiet)
     }
     pub fn profile_request_busy(&self) -> bool {
         self.profile_request != 0
@@ -726,3 +757,24 @@ impl App {
 }
 #[cfg(test)]
 mod tests;
+
+/// Values are mapped onto the same supported stops as the manual controls.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct SystemAppearance {
+    pub theme: u8,
+    pub text_size: u8,
+    pub reduced: bool,
+}
+impl SystemAppearance {
+    pub fn new(dark: bool, scale: &str, reduced: bool) -> Self {
+        Self {
+            theme: u8::from(!dark),
+            text_size: match scale {
+                "90%" => 1,
+                "large" | "125%" => 2,
+                _ => 0,
+            },
+            reduced,
+        }
+    }
+}

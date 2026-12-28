@@ -111,7 +111,8 @@ impl Ui {
                     continue;
                 }
                 let t = &entry.theme;
-                let active = Some(t) == a.settings().custom_theme.as_ref();
+                let active =
+                    !a.settings().follow_system && Some(t) == a.settings().custom_theme.as_ref();
                 let thumb = R::mid(101, y, 116, 104);
                 self.d.round(thumb, 25, t.background);
                 self.d.outline(thumb, 25, 2, p.line);

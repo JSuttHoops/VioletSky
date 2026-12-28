@@ -137,7 +137,7 @@ impl Ui {
         }
         heights.resize(v.content.rows.len(), -1);
         let mut jump = None;
-        let mut y = top - v.y;
+        let mut y = top - v.y - a.stretch;
         if let Some(profile) = &v.content.profile {
             y = self.profile_header(a, profile, y, &s)
         }
@@ -230,7 +230,7 @@ impl Ui {
         a.view_mut().extent = if chat {
             chat_height
         } else {
-            (y + a.view().y + 36 - bottom).max(0)
+            (y + a.view().y + a.stretch + 36 - bottom).max(0)
         };
         let max = a.view().extent;
         if let Some(offset) = jump {

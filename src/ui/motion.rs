@@ -44,7 +44,7 @@ impl Motion {
             self.reset();
             self.owner = a.generation
         }
-        if a.settings().reduced {
+        if a.appearance().reduced {
             self.reset();
             self.shrink = if a.field.is_some() || a.challenge {
                 1.

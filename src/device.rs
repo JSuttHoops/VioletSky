@@ -101,6 +101,15 @@ impl Input {
     }
 }
 
+fn system_appearance() -> crate::app::SystemAppearance {
+    let look = violet::faceplate::look();
+    crate::app::SystemAppearance::new(
+        look.dark,
+        look.settings.get("typeScale"),
+        look.is("reduce", "on"),
+    )
+}
+
 pub fn run() -> io::Result<()> {
     let start = Instant::now();
     let mut screen = Screen::open()?;
@@ -108,6 +117,7 @@ pub fn run() -> io::Result<()> {
     let mut canvas = screen.canvas();
     let mut ui = Ui::new();
     let mut a = App::new();
+    a.system = system_appearance();
     ui.paint(&mut a);
     canvas.px.copy_from_slice(&ui.d.px);
     screen.show_all(&canvas);
@@ -119,6 +129,10 @@ pub fn run() -> io::Result<()> {
     let mut focused = true;
     let mut keys: Option<Input> = None;
     let mut fonts = None;
+    // Older guests can commit a settings revision without posting CONFIG_CHANGED.
+    // Stop checking the revision once the system demonstrates it sends events.
+    let mut has_config_events = false;
+    let mut next_revision_check = 0;
     let mut first = None;
     let mut last = 0;
     loop {
@@ -127,8 +141,11 @@ pub fn run() -> io::Result<()> {
             a.tick(now);
             gesture.tick(&mut a)
         }
+        let mut appearance_changed = false;
         while let Some(e) = first.take().or_else(|| events.try_recv().ok()) {
             if e.kind == LIFECYCLE {
+                has_config_events |= e.config_changed();
+                appearance_changed |= violet::frame::refresh_appearance(&e);
                 match e.value {
                     FOCUS_GAINED => {
                         focused = true;
@@ -150,7 +167,7 @@ pub fn run() -> io::Result<()> {
                         finder.close(&mut a);
                         keys = None;
                         fonts = None;
-                        gesture = Gesture::default();
+                        gesture.reset(&mut a);
                         ui.images.trim(0);
                         ui.discard_frames();
                         ui.d.trim();
@@ -181,9 +198,6 @@ pub fn run() -> io::Result<()> {
             }
             if matches!(e.kind, TOUCH_DOWN | TOUCH_MOVE | TOUCH_UP) {
                 if let Some(action) = gesture.touch(&mut a, &ui.d, e.kind, e.x, e.y, e.t_us) {
-                    if !a.settings().quiet {
-                        violet::haptic("tick")
-                    }
                     a.act(action)
                 }
             } else if e.kind == KEY_DOWN && e.code == 0x129 {
@@ -197,6 +211,28 @@ pub fn run() -> io::Result<()> {
         }
         while let Ok((id, answer)) = engine.receive.try_recv() {
             a.receive(id, answer)
+        }
+        if focused
+            && !has_config_events
+            && a.settings().follow_system
+            && now >= next_revision_check
+            && !gesture.touching()
+            && !gesture.moving()
+        {
+            next_revision_check = now + 1500;
+            appearance_changed |= violet::faceplate::refresh();
+        }
+        if appearance_changed {
+            a.system = system_appearance();
+            a.dirty = true;
+            fonts = None;
+            ui.discard_frames();
+            gesture.reset(&mut a);
+        }
+        if let Some(signal) = a.take_feedback() {
+            if focused {
+                violet::faceplate::feel::haptic(signal);
+            }
         }
         // Only advertise while the user is looking at the import surface.
         // Legacy systems can still open .theme files. Avoid polling their API.
@@ -223,7 +259,7 @@ pub fn run() -> io::Result<()> {
         if focused {
             finder.tick(&mut a);
             if a.field != keys.as_ref().map(|k| k.field) {
-                let motion = !a.settings().reduced && keys.is_none();
+                let motion = !a.appearance().reduced && keys.is_none();
                 keys = a.field.map(|f| Input::new(f, motion));
                 a.dirty = true
             }

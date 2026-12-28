@@ -23,6 +23,8 @@ use zeroize::Zeroizing;
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    // A system appearance never replaces the user's saved palette.
+    pub follow_system: bool,
     pub theme: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom_theme: Option<crate::theme::Theme>,
@@ -527,9 +529,17 @@ impl<T: Transport> Agent<T> {
                 let update = crate::theme::files::Library::run(self.store.directory(), request)?;
                 // Save the active preference before the next job. Lock can
                 // already be queued when the UI receives the file receipt.
-                let changed = self
-                    .active_mut()
-                    .is_ok_and(|l| update.change.select(&mut l.user.settings.custom_theme));
+                let changed = self.active_mut().is_ok_and(|l| {
+                    let prefs = &mut l.user.settings;
+                    let changed = update.change.select(&mut prefs.custom_theme);
+                    if matches!(update.change, crate::theme::files::Change::Saved(_))
+                        && prefs.follow_system
+                    {
+                        prefs.follow_system = false;
+                        return true;
+                    }
+                    changed
+                });
                 let selection_saved = !changed || self.persist().is_ok();
                 Ok(Event::Themes {
                     update,
@@ -741,7 +751,7 @@ mod preference_tests {
     fn existing_settings_keep_the_original_theme_and_autoplay() {
         let s: Settings = serde_json::from_str(r#"{"theme":2,"data_saver":true}"#).unwrap();
         assert_eq!(s.palette(), crate::theme::Palette::get(2));
-        assert!(s.data_saver && !s.disable_autoplay);
+        assert!(s.data_saver && !s.disable_autoplay && !s.follow_system);
         assert!(!serde_json::to_string(&s).unwrap().contains("custom_theme"));
     }
 

@@ -42,7 +42,7 @@ Open **Custom → Import**, close the keyboard and ask your paired agent for a t
 
 > Make a VioletSky theme called Pine. Use a dark green background, cream text and a pale gold accent. Check the colors and send a preview to my phone.
 
-Use the paired [VioletOS App API](https://github.com/Immortal-Protocols/VioletOS/blob/31c6502215c7bfcf10e136c7be21947d7db9cec8/docs/app-api.md) action `app_api`. Each block below is the `args` object for one request.
+Use the paired [VioletOS App API](https://github.com/Immortal-Protocols/VioletOS/blob/99c37e251984cb8493636fa93b1cf7a61e081bf2/docs/app-api.md) action `app_api`. Each block below is the `args` object for one request.
 
 **1. Find the foreground app.** Check that `result.app` is `violetsky` and `result.methods` includes `theme.import`.
 
@@ -83,7 +83,7 @@ For the **Windows emulator**, start the guest and transfer the file from the dev
 .\violet.cmd push apps/violetsky/themes/tidepool.theme violetsky.tidepool.theme
 ```
 
-For a **development handset**, set up the [VioletOS USB tools](https://github.com/Immortal-Protocols/VioletOS/blob/31c6502215c7bfcf10e136c7be21947d7db9cec8/docs/developing-on-your-violet.md). Unlock the phone and enable **Settings → USB access**. Run this from the VioletSky folder in a Mac terminal and turn USB access off afterward.
+For a **development handset**, set up the [VioletOS USB tools](https://github.com/Immortal-Protocols/VioletOS/blob/99c37e251984cb8493636fa93b1cf7a61e081bf2/docs/developing-on-your-violet.md). Unlock the phone and enable **Settings → USB access**. Run this from the VioletSky folder in a Mac terminal and turn USB access off afterward.
 
 ```sh
 fogona-host data-push=violetsky.tidepool.theme < themes/tidepool.theme

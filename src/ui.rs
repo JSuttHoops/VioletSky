@@ -56,14 +56,22 @@ impl Ui {
     }
     pub fn paint(&mut self, a: &mut App) {
         self.now = a.now;
-        self.reduce = a.settings().reduced;
-        self.p = a.settings().palette();
-        self.custom = a.settings().custom_theme.is_some();
-        self.sz = match a.settings().text_size {
+        let appearance = a.appearance();
+        self.reduce = appearance.reduced;
+        self.p = a.palette();
+        self.custom = !a.settings().follow_system && a.settings().custom_theme.is_some();
+        let old_size = self.sz;
+        self.sz = match appearance.text_size {
             1 => 28,
             2 => 36,
             _ => 31,
         };
+        if old_size != self.sz {
+            self.d.clear_sizes();
+            for v in a.tabs.iter_mut().flatten().chain(a.saved_tabs.values_mut()) {
+                v.heights.clear();
+            }
+        }
         self.videos = Default::default();
         self.begin_transition(a);
         a.video_dirty = false;

@@ -44,6 +44,12 @@ VioletSky saves your session using the VioletOS credential vault and discards th
 
 Video uploads, live streams, captions, background playback and push notifications aren’t supported yet. **Other ways to sign in** offers an experimental [browser flow](docs/accounts.md#browser-sign-in) that may show a development-client warning.
 
+## Follow VioletOS
+
+In **Settings → Appearance**, turn on **Follow VioletOS** to match your phone’s light or dark appearance, post text size and reduced motion preference. VioletSky maps these to its own Light and Dim palettes and three text sizes. Turn the switch off to restore your previous choices, including custom colors. Picking a theme switches back to manual control.
+
+The switch starts off to preserve existing settings. **Disable haptics** silences VioletSky’s touch feedback. The phone’s own haptics setting always takes priority.
+
 ## Custom themes
 
 Open **Settings → Appearance → Custom**. Tap **New theme**, give it a name and try colors on a sample post. Pick a swatch, drag the sliders or enter a hex value. **Save & apply** adds your theme to the list. Tap the pencil to edit it or make a copy.
@@ -74,7 +80,7 @@ python tools/build.py
 
 If you prepared an older SDK, move the generated `build/sdk` directory aside and rerun `python tools/prepare.py` before testing.
 
-The build uses a [pinned VioletOS SDK](https://github.com/Immortal-Protocols/VioletOS/tree/31c6502215c7bfcf10e136c7be21947d7db9cec8) and Zig 0.14.1. It checks the permissions and size of `build/release/violetsky-aarch64.elf`. To reuse a local checkout or toolchain, set `VIOLETOS_SRC` or `VIOLETSKY_ZIG`.
+The build uses a [pinned VioletOS SDK](https://github.com/Immortal-Protocols/VioletOS/tree/99c37e251984cb8493636fa93b1cf7a61e081bf2) and Zig 0.14.1. It checks the permissions and size of `build/release/violetsky-aarch64.elf`. To reuse a local checkout or toolchain, set `VIOLETOS_SRC` or `VIOLETSKY_ZIG`.
 
 For the Windows emulator, place this repository under `apps/violetsky` in a prepared VioletOS development workspace. Start the emulator, then run `python tools/emulator.py` from the app folder. Check that the install reports `"persisted": true` before signing in. Keep the same app identity across updates so the vault can reopen your session.
 

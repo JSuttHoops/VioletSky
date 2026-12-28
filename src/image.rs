@@ -206,8 +206,8 @@ pub struct Images {
     cache: VecDeque<Picture>,
     pending: HashSet<Key>,
     wanted: Vec<Key>,
-    tx: mpsc::SyncSender<Key>,
-    rx: mpsc::Receiver<Picture>,
+    tx: mpsc::SyncSender<(u64, Key)>,
+    rx: mpsc::Receiver<(u64, Picture)>,
     generation: u64,
 }
 fn fetch(url: &str, size: usize) -> Option<Photo> {
@@ -227,15 +227,15 @@ fn fetch(url: &str, size: usize) -> Option<Photo> {
 }
 impl Default for Images {
     fn default() -> Self {
-        let (tx, work) = mpsc::sync_channel::<Key>(1);
+        let (tx, work) = mpsc::sync_channel::<(u64, Key)>(1);
         let (send, rx) = mpsc::sync_channel(2);
         let _ = std::thread::Builder::new()
             .name("media".into())
             .stack_size(1024 * 1024)
             .spawn(move || {
-                while let Ok((url, size)) = work.recv() {
+                while let Ok((generation, (url, size))) = work.recv() {
                     let im = fetch(&url, size).map(Arc::new);
-                    if send.send(((url, size), im)).is_err() {
+                    if send.send((generation, ((url, size), im))).is_err() {
                         break;
                     }
                 }
@@ -271,13 +271,15 @@ impl Images {
         None
     }
     pub fn seed(&mut self, url: &str, width: usize, photo: Photo) {
-        self.cache
-            .push_front(((url.to_owned(), width), Some(Arc::new(photo))));
+        let key = (url.to_owned(), width);
+        self.cache.retain(|(old, _)| old != &key);
+        self.cache.push_front((key, Some(Arc::new(photo))));
         self.trim(12 << 20);
     }
     pub fn run(&mut self) {
         for key in self.wanted.drain(..) {
-            if self.pending.len() >= 2 || self.tx.try_send(key.clone()).is_err() {
+            if self.pending.len() >= 2 || self.tx.try_send((self.generation, key.clone())).is_err()
+            {
                 break;
             }
             self.pending.insert(key);
@@ -288,8 +290,11 @@ impl Images {
     }
     pub fn poll(&mut self) -> bool {
         let mut done = false;
-        while let Ok((key, im)) = self.rx.try_recv() {
-            if self.pending.remove(&key) {
+        while let Ok((generation, (key, im))) = self.rx.try_recv() {
+            // A late result from a previous account must not consume a new
+            // request for the same URL after a lock or memory warning.
+            if generation == self.generation && self.pending.remove(&key) {
+                self.cache.retain(|(old, _)| old != &key);
                 self.cache.push_front((key, im));
                 done = true;
             }
@@ -301,7 +306,7 @@ impl Images {
     }
     pub fn trim(&mut self, limit: usize) {
         if limit == 0 {
-            self.generation += 1;
+            self.generation = self.generation.wrapping_add(1);
             self.pending.clear();
             self.wanted.clear();
             self.cache.clear();
@@ -317,5 +322,33 @@ impl Images {
             used += bytes;
             true
         })
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+    #[test]
+    fn stale_completion_cannot_replace_a_new_request_for_the_same_image() {
+        let (send, rx) = mpsc::sync_channel(2);
+        let mut images = Images {
+            rx,
+            ..Images::default()
+        };
+        let key = ("cover".to_owned(), 90);
+        images.pending.insert(key.clone());
+        images.trim(0);
+        images.pending.insert(key.clone());
+        send.send((0, (key.clone(), None))).unwrap();
+        assert!(!images.poll());
+        assert!(images.pending.contains(&key));
+        send.send((1, (key, Some(Arc::new(Photo::default())))))
+            .unwrap();
+        assert!(images.poll());
+        assert!(!images.busy());
+        images.seed("cover", 90, Photo::default());
+        assert_eq!(images.cache.len(), 1);
+        images.trim(0);
+        assert!(images.cache.is_empty());
     }
 }

@@ -512,3 +512,39 @@ fn editing_a_copy_cannot_replace_the_original_or_select_it_on_cancel() {
     assert_eq!(a.studio.library.entries[0].theme, original);
     assert_eq!(a.settings().custom_theme, Some(original));
 }
+
+#[test]
+fn touch_signals_respect_quiet_mode_and_confirm_writes_on_success() {
+    let mut a = App::new();
+    a.gate = None;
+    a.occupied = false;
+    a.act(Action::Setting(8));
+    assert_eq!(a.take_feedback(), None);
+    a.receive(
+        81,
+        Ok(Event::Applied(Box::new(crate::api::Outcome::Bookmark(
+            "test".into(),
+            true,
+        )))),
+    );
+    assert_eq!(a.take_feedback(), None);
+    a.act(Action::Setting(8));
+    assert_eq!(a.take_feedback(), Some("commit"));
+    assert_eq!(a.take_feedback(), None);
+    a.receive(
+        82,
+        Ok(Event::Applied(Box::new(crate::api::Outcome::Like(
+            "test".into(),
+            "like".into(),
+        )))),
+    );
+    assert_eq!(a.take_feedback(), Some("commit"));
+    a.receive(
+        83,
+        Ok(Event::Applied(Box::new(crate::api::Outcome::Reported))),
+    );
+    assert_eq!(a.take_feedback(), Some("success"));
+    a.hidden = true;
+    a.feedback = Some("error");
+    assert_eq!(a.take_feedback(), None);
+}

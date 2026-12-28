@@ -9,7 +9,7 @@ Build, modifications to the VioletOS adapter and relinking instructions in docs/
 Media build adapted from VioletHue · https://github.com/JSuttHoops/VioletHue
 
 VioletOS SDK and build helpers
-https://github.com/Immortal-Protocols/VioletOS/tree/31c6502215c7bfcf10e136c7be21947d7db9cec8
+https://github.com/Immortal-Protocols/VioletOS/tree/99c37e251984cb8493636fa93b1cf7a61e081bf2
 
 MIT License
 

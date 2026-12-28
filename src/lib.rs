@@ -17,6 +17,7 @@ pub mod image;
 pub mod links;
 pub mod model;
 pub mod moderation;
+mod physics;
 pub mod store;
 pub mod theme;
 pub mod ui;

@@ -13,6 +13,8 @@ python tools/build.py --fixtures
 python tools/emulator.py --fixtures --test
 ```
 
+Run `python tools/check_appearance.py` with the fixture build to check **Follow VioletOS** on a temporary Studio profile. Verify that toggling it restores the previous theme and that the preference survives a reboot.
+
 The fixture build uses fictional accounts. Enter `sky.example` and any dummy password. Use `factor` and code `ABCD` for the two-step path, or `reject` for failure. Check chat on and off, replies, bookmarks, profile navigation, saving a draft, reopening the app and signing out. Use a fresh profile or sign out before changing binaries. If the install receipt says `persisted: false`, check the guest storage logs and restart with the same disk. Verify persistence on a writable profile before using a real account.
 
 For audio and video, run `python tools/playback.py` after building with `--fixtures`. It boots a disposable emulator and compares flashes to short noise pulses from the virtual speaker. Check both in-feed autoplay and the expanded player. Confirm that the autoplay switch survives a restart, that swiping over the timeline scrolls and that videos stop offscreen. It does not access your microphone or send network requests to Bluesky. See [player checks](docs/video.md).
@@ -48,7 +50,7 @@ python tools/check_release.py
 
 The packer checks the production executable and includes only that executable in the native bundle. The smoke test verifies the upload by digest, exercises sign-in controls, reboots and opens the app again. It does not simulate Store approval or verify migration on a handset.
 
-Tag the reviewed commit with an increasing numeric version such as `v0.1.0`. Attach all five files in `build/store` to one stable release. Verify GitHub’s published digests against `SHA256SUMS`. Keep the repository, package ID and `account` credential slot stable so [Store updates](docs/accounts.md#store-updates) can retain access to saved sessions.
+Tag the reviewed commit with an increasing numeric version such as `v0.1.1`. Attach all five files in `build/store` to one stable release. Verify GitHub’s published digests against `SHA256SUMS`. Keep the repository, package ID and `account` credential slot stable so [Store updates](docs/accounts.md#store-updates) can retain access to saved sessions.
 
 ## Rebuild the README media
 
