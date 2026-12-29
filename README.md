@@ -24,6 +24,8 @@ Leave **Direct messages** on to use your inbox in VioletSky. If you use an app p
 
 VioletSky saves your session using the VioletOS credential vault and discards the password after sign-in. If the vault is unavailable, the session lasts until the app closes unless you set a local passphrase.
 
+To try experimental [browser sign-in](docs/accounts.md#browser-sign-in), tap **Other ways to sign in**. Bluesky may show a development-client warning.
+
 [Watch the sign-in walkthrough](docs/media/welcome.gif) · [Compare sign-in options](docs/accounts.md)
 
 ## Using VioletSky
@@ -42,7 +44,13 @@ VioletSky saves your session using the VioletOS credential vault and discards th
 - **Community.** Follow people, repost, bookmark and share. Browse starter packs, lists and notifications. Review message requests, mute conversations and block or report accounts.
 - **Settings.** Choose Dim, Light, Black or a [custom theme](#custom-themes). Adjust text size and reduce motion. Turn off **Autoplay videos** to play only on tap. **Data saver** requests a smaller stream when available.
 
-Video uploads, live streams, captions, background playback and push notifications aren’t supported yet. **Other ways to sign in** offers an experimental [browser flow](docs/accounts.md#browser-sign-in) that may show a development-client warning.
+## What’s next
+
+We’re exploring video uploads, captions, live streams and background playback. We also want to make browser sign-in reliable enough for everyday use.
+
+You can already check **Notifications** inside VioletSky. We’d like to add **push notifications** for replies, mentions and direct messages. For that, we need VioletOS to reliably deliver alerts while the phone is locked or the app is closed.
+
+Two upstream proposals cover [how VioletOS displays alerts](https://github.com/Immortal-Protocols/VioletOS/pull/384) and [how a running app can stay connected through screen lock](https://github.com/Immortal-Protocols/VioletOS/pull/330). Delivering new alerts after you close the app still needs separate support.
 
 ## Follow VioletOS
 
