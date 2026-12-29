@@ -54,13 +54,18 @@ Tag the reviewed commit with an increasing numeric version such as `v0.1.1`. Att
 
 ## Rebuild the README media
 
-Build the production, `--fixtures` and `--preview` variants first. Each take boots a fresh guest and leaves raw frames in `build/walkthrough/`. Only the public take reads Bluesky. It opens the demo post without signing in. The offline reply stays in the editor.
+Build the production, `--fixtures` and `--preview` variants first. Each take boots a fresh guest and leaves raw frames in `build/walkthrough/`. The `feed` and `public` takes open a public photography feed and a demo post without signing in. The offline reply stays in the editor.
 
 ```powershell
 python tools/record.py welcome
 python tools/record.py example
 python tools/record.py themes
+python tools/record.py feed
 python tools/record.py public
 ```
 
-Review the frames for unexpected content, permission prompts and loading states. With Playwright for Python, Microsoft Edge and FFmpeg installed, run `python tools/walkthrough.py`. Use `--only settings themes theme-import` to rebuild just the appearance recordings. If Gifsicle is on your path, the script optimizes each GIF losslessly. Use `--channel chrome` for Chrome or `--video-at 2.0` to pick another poster by time in seconds. Check the finished phone mockups and animated GIFs in `docs/media/` before committing. Keep raw frames and emulator profiles local.
+For the feed alone, run `python tools/build.py --preview`, then `python tools/record.py feed`. Check the posts and their images before running `python tools/walkthrough.py --only feed`. The timeline changes over time. Keep the authors visible and leave private feeds out of the recording.
+
+For the [Store preview](phone.png), confirm the first `welcome` frame shows the empty sign-in screen. Run `python tools/walkthrough.py --only store` to render it at 360 × 800. [Store looks for `phone.png`](https://github.com/Immortal-Protocols/VioletOS/blob/d7a09d8ff56c20ff4ce3fea7d662543e32ea2850/apps/open/store/src/looks.rs#L180-L187) at the repository root and draws its own frame.
+
+Review the frames for unexpected content, permission prompts and loading states. With Playwright for Python, Microsoft Edge and FFmpeg installed, run `python tools/walkthrough.py`. Use `--only settings themes theme-import` to rebuild just the appearance recordings. If Gifsicle is on your path, the script uses mild lossy compression for the scrolling photos and lossless compression for the other GIFs. Use `--channel chrome` for Chrome or `--video-at 2.0` to pick another poster by time in seconds. Check the finished phone mockups and animated GIFs in `docs/media/` before committing. Keep raw frames and emulator profiles local.

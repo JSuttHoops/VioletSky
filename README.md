@@ -10,7 +10,7 @@ VioletSky is a native [Bluesky](https://bsky.app) client for [VioletOS](https://
 
 ## Install from Violet Store
 
-Open **Store**, search for **VioletSky** by **JSuttHoops** and tap **Get**. If it hasn’t appeared yet, choose **Add an app** and enter `JSuttHoops/VioletSky`.
+Open **Store**, search for **VioletSky** by **JSuttHoops** and tap **Get** or **Install**. If the search comes up empty, choose **Add an app** or **+** and enter `github.com/JSuttHoops/VioletSky`.
 
 Use a current VioletOS build with [credential migration](https://github.com/Immortal-Protocols/VioletOS/blob/main/docs/store-releases.md#credential-bound-updates). Install updates through Store so it can verify the publisher and transfer your saved sign-in. Removing the app deletes local drafts, themes and sessions.
 
@@ -30,19 +30,31 @@ To try experimental [browser sign-in](docs/accounts.md#browser-sign-in), tap **O
 
 ## Using VioletSky
 
+Switch between Following, Discover and pinned feeds. You can also paste a Bluesky link into Search to open a feed, thread or profile. In [v0.1.1](https://github.com/JSuttHoops/VioletSky/releases/tag/v0.1.1), a swipe carries the feed forward and a tap stops it.
+
 <p align="center">
-  <a href="docs/media/reply.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/reply.png"><img src="docs/media/reply.gif" width="32%" alt="Writing a reply with the VioletOS keyboard and adding a second post."></picture></a>
-  <a href="docs/media/video.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/video.png"><img src="docs/media/video.gif" width="32%" alt="A video playing inside a post, paused, expanded and resumed in the thread."></picture></a>
-  <a href="docs/media/settings.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/settings.png"><img src="docs/media/settings.gif" width="32%" alt="Switching between Dim, Light and Black themes and turning autoplay off and on."></picture></a>
+  <a href="docs/media/feed.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/feed.png"><img src="docs/media/feed.gif" width="38%" alt="Scrolling through photos in the Landscape Photography feed and returning to the first post."></picture></a>
+  <a href="docs/media/reply.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/reply.png"><img src="docs/media/reply.gif" width="38%" alt="Writing a reply with the VioletOS keyboard and adding a second post."></picture></a>
 </p>
 
-*These recordings use a fictional account for replies and settings, and [Bluesky’s public demo](https://bsky.app/profile/bsky.app/post/3n4dlnvtgi22g) for playback. Open a recording to see it at full size.*
+*Recorded in the ARM64 emulator. The preview build opens the public [Landscape Photography feed](https://bsky.app/profile/bluesky.photography/feed/landscapes) without signing in. The reply uses a fictional account. Tap either recording to enlarge it.*
 
-- **Feeds.** Switch between Following, Discover and pinned feeds. Search for people or posts, or paste a Bluesky link to open a thread or profile.
-- **Posts.** Write replies, quotes and threads with the VioletOS keyboard. Add photos and alt text, or save a draft on your phone.
-- **Video.** One visible video starts muted when you stop scrolling. Tap to pause, drag the progress bar to seek or expand for 10-second skips. [Videos stream in short chunks](docs/video.md) without saving a file to your phone.
-- **Community.** Follow people, repost, bookmark and share. Browse starter packs, lists and notifications. Review message requests, mute conversations and block or report accounts.
-- **Settings.** Choose Dim, Light, Black or a [custom theme](#custom-themes). Adjust text size and reduce motion. Turn off **Autoplay videos** to play only on tap. **Data saver** requests a smaller stream when available.
+- **Write a post** with the VioletOS keyboard. Add photos and alt text, reply, quote, start a thread or save a draft on your phone.
+- **Find people and posts** in Search, lists and starter packs. Follow accounts, repost, bookmark and share.
+- **Manage your inbox** and notifications. Review message requests, mute conversations and block or report accounts.
+
+### Video and settings
+
+One visible video starts muted when you stop scrolling. Tap to pause, drag the progress bar to seek or expand for 10-second skips. [Videos stream in short chunks](docs/video.md) without saving a file to your phone.
+
+<p align="center">
+  <a href="docs/media/video.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/video.png"><img src="docs/media/video.gif" width="38%" alt="A video playing inside a post, paused, expanded and resumed in the thread."></picture></a>
+  <a href="docs/media/settings.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/settings.png"><img src="docs/media/settings.gif" width="38%" alt="Switching between Dim, Light and Black themes and turning autoplay off and on."></picture></a>
+</p>
+
+*The player shows [Bluesky’s public demo](https://bsky.app/profile/bsky.app/post/3n4dlnvtgi22g). The settings example uses a fictional account.*
+
+Turn off **Autoplay videos** to play only on tap. **Data saver** requests a smaller stream when available. In **Appearance**, choose Dim, Light, Black or a [custom theme](#custom-themes), adjust text size and reduce motion.
 
 ## What’s next
 

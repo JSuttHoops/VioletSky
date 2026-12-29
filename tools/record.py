@@ -1,10 +1,11 @@
 """Capture the README on disposable 720 × 1600 VioletOS profiles.
 
-No connection to a running vdev session. Only the public take reads Bluesky.
+No connection to a running vdev session. Only the public and feed takes read Bluesky.
 Review the resulting frames under build/walkthrough before rendering.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 import json
 import threading
 import time
@@ -15,6 +16,7 @@ from emulator_keyboard import KEYS
 
 OUT = ROOT / "build" / "walkthrough"
 DEMO = "https://bsky.app/profile/bsky.app/post/3n4dlnvtgi22g"
+LANDSCAPES = "https://bsky.app/profile/bluesky.photography/feed/landscapes"
 
 
 def open_app(link, flavor):
@@ -46,7 +48,7 @@ def steps(link, *actions):
             link.gesture(*action)
 
 
-def record(link, name, *actions):
+def record(link, name, *actions, fps=15):
     directory = OUT / name
     directory.mkdir(parents=True, exist_ok=True)
     done = threading.Event()
@@ -59,11 +61,12 @@ def record(link, name, *actions):
             t = time.monotonic()
             seq, frame = link.guest.frame()
             if seq != last:
-                path = directory / f"{len(samples):04}.png"
-                frame.save(path, compress_level=1)
-                samples.append([round(t - started, 3), path.name])
+                # A slow filesystem can stall the next frame for an entire swipe.
+                data = BytesIO()
+                frame.save(data, format="PNG", compress_level=1)
+                samples.append((round(t - started, 3), data.getvalue()))
                 last = seq
-            done.wait(max(0, t + 1 / 15 - time.monotonic()))
+            done.wait(max(0, t + 1 / fps - time.monotonic()))
         return samples
 
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -74,10 +77,16 @@ def record(link, name, *actions):
             done.set()
         samples = frames.result()
     duration = round(time.monotonic() - started, 3)
-    if len(samples) < 2 or link.command(2).get("fg") != APP:
+    status = link.command(2)
+    if len(samples) < 2 or status.get("fg") != APP or status.get("covers"):
         raise RuntimeError(f"Invalid take for {name}")
+    files = []
+    for index, (t, png) in enumerate(samples):
+        path = directory / f"{index:04}.png"
+        path.write_bytes(png)
+        files.append((t, path.name))
     (directory / "frames.json").write_text(json.dumps(dict(
-        duration=duration, frames=samples)), encoding="utf-8")
+        duration=duration, frames=files)), encoding="utf-8")
     print(name, len(samples), "frames in", duration, "seconds", flush=True)
 
 
@@ -264,13 +273,35 @@ def example():
         record(link, "reply", .62, *typing, 1., (630, 1078), 1.5)
 
 
+def open_public(link, url):
+    open_app(link, "preview")
+    steps(link, .6, (336, 1525), 1.5)
+    if link.command(2).get("covers"):
+        # Network prompt on a fresh disposable guest. v21 centers the dialog.
+        frame = link.guest.frame()[1]
+        if frame.getpixel((396, 918)) == (209, 176, 254):
+            link.gesture(508, 964)
+        else:
+            link.gesture(360, 1360)
+    until(lambda: link.guest.frame()[1].getpixel((103, 1444)) == (44, 46, 58),
+          "Public preview did not reach Search", 40)
+    steps(link, .8, (255, 127), 1., url, .45, ":return")
+
+
+def feed():
+    with guest_session() as link:
+        open_public(link, LANDSCAPES)
+        # Visit the next two posts once so photos have time to load on slow networks.
+        down = (382, 1194, 372, 598, 870)
+        more = (375, 1210, 357, 568, 880)
+        back = (370, 301, 378, 1362, 432)
+        steps(link, 8., down, 4., more, 5., back, 3.)
+        record(link, "feed", 1.2, down, 1.7, more, 1.9, back, 2.4, fps=24)
+
+
 def public():
     with guest_session() as link:
-        open_app(link, "preview")
-        steps(link, (336, 1525), 1.5)
-        if link.command(2).get("covers"):
-            link.gesture(360, 1360)
-        steps(link, 4.2, (255, 127), 1., DEMO, .45, ":return")
+        open_public(link, DEMO)
         # Start after the progress bar moves. Network startup time varies.
         until(lambda: link.guest.frame()[1].getpixel((108, 1428)) == (206, 187, 255),
               "The pinned public post did not start inline", 55)
@@ -285,7 +316,7 @@ def public():
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("take", choices=["welcome", "example", "themes", "legacy", "public"])
+    cli.add_argument("take", choices=["welcome", "example", "themes", "legacy", "public", "feed"])
     args = cli.parse_args()
-    {"welcome": welcome, "example": example, "public": public,
+    {"welcome": welcome, "example": example, "public": public, "feed": feed,
      "themes": themes, "legacy": lambda: themes(legacy=True)}[args.take]()
