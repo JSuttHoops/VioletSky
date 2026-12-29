@@ -1,0 +1,78 @@
+name: Violet Store
+run-name: "Store ${{ inputs.operation }} · ${{ github.ref_name }}"
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Generate a lockfile, build a candidate or verify a published tag
+        required: true
+        type: choice
+        options:
+          - build
+          - lock
+          - verify
+
+permissions:
+  contents: read
+
+jobs:
+  store:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Check out VioletSky
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+          persist-credentials: false
+
+      - name: Check out the trusted VioletOS builder
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Immortal-Protocols/VioletOS
+          ref: 48a9ac79143ab8601586094563d27fc6f0e1bc88
+          path: VioletOS
+          persist-credentials: false
+
+      - name: Check build inputs
+        run: |
+          test "$(uname -m)" = aarch64
+          test "$(git -C app rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C VioletOS status --porcelain)"
+          git -C VioletOS rev-parse HEAD
+          docker version
+
+      - name: Generate a new Cargo.lock for review
+        if: inputs.operation == 'lock'
+        working-directory: VioletOS
+        run: |
+          mkdir ../out
+          cp ../app/Cargo.toml ../out/
+          python3 tools/store_build.py lock ../out
+
+      - name: Build from committed sources twice and compare
+        if: inputs.operation == 'build'
+        working-directory: VioletOS
+        run: |
+          python3 tools/store_build.py build ../app --out ../out
+          python3 tools/store_build.py build ../app --out ../repeat
+          cmp ../out/violet-build.json ../repeat/violet-build.json
+          cmp ../out/violetsky-violet-aarch64.elf ../repeat/violetsky-violet-aarch64.elf
+          test "$(stat -c %s ../out/violetsky-violet-aarch64.elf)" -le 8388608
+          sha256sum ../out/*
+
+      - name: Retain the output for local testing
+        if: inputs.operation != 'verify'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: violet-store-${{ inputs.operation }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Reproduce the public release with the upstream verifier
+        if: inputs.operation == 'verify'
+        working-directory: VioletOS
+        run: |
+          test "$GITHUB_REF_TYPE" = tag
+          python3 tools/store_build.py verify "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
