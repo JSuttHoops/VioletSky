@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from prepare import BUILD, ROOT, SDK, prepare
+from dev import project, toolchain
 
 TARGET = "aarch64-unknown-linux-musl"
 STORE_ASSET = "violetsky-aarch64.elf"
@@ -63,8 +64,6 @@ def source_paths():
 
 
 def build(preview=False, fixtures=False):
-    import media
-    media.ensure()
     if fixtures:
         import clip
         clip.generate()
@@ -90,12 +89,12 @@ def build(preview=False, fixtures=False):
         seal, crt / "crtendS.o", crt / "crtn.o",
     ]
     target = BUILD / "target"
-    env = dict(os.environ, CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="rust-lld")
+    env = dict(toolchain(), CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="rust-lld")
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(
         f"--remap-path-prefix={src}={dst}" for src, dst in source_paths()
     )
     subprocess.run([
-        "cargo", "rustc", "--locked", "--release", "--target", TARGET, "--target-dir", target,
+        "cargo", "rustc", "--manifest-path", project(), "--locked", "--release", "--target", TARGET, "--target-dir", target,
         "--bin", "violetsky", *(["--features", features] if features else []),
         "--", "-Ctarget-cpu=cortex-a53",
         "-Crelocation-model=pic", "-Clink-self-contained=no",

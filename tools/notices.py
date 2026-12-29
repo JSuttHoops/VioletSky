@@ -3,26 +3,31 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
-from prepare import ROOT, SDK, REF
+from dev import project
+from prepare import ROOT, SDK, REF, sdk
 
 
 def clean(text):
     return "\n".join(line.rstrip() for line in text.strip().splitlines())
 
 
-def contents():
-    meta = json.loads(subprocess.check_output([
+def packages():
+    return json.loads(subprocess.check_output([
         "cargo", "metadata", "--locked", "--offline", "--format-version", "1",
-        "--manifest-path", ROOT / "Cargo.toml", "--filter-platform", "aarch64-unknown-linux-musl",
-    ]))
+        "--manifest-path", project(), "--filter-platform", "aarch64-unknown-linux-musl",
+    ]))["packages"]
+
+
+def contents():
+    sdk()
     entries = [
         "VioletSky third-party notices",
         "This software is based in part on the work of the Independent JPEG Group.",
-        "FFmpeg 8.1.4 · LGPL-2.1-or-later · libavcodec, libavformat, libavutil, libswresample\n"
-        "https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz\n"
-        "Build, modifications to the VioletOS adapter and relinking instructions in docs/video.md",
-        "Media build adapted from VioletHue · https://github.com/JSuttHoops/VioletHue",
+        "The release includes the original Symphonia source packages in "
+        "VioletSky-notices.zip under sources/. Their files remain under MPL-2.0.",
         f"VioletOS SDK and build helpers\nhttps://github.com/Immortal-Protocols/VioletOS/tree/{REF}",
+        "Faceplate scroll.rs\nhttps://github.com/Immortal-Protocols/VioletOS/blob/"
+        "99c37e251984cb8493636fa93b1cf7a61e081bf2/apps/lib/violet/src/faceplate/scroll.rs",
         clean((SDK / "LICENSE").read_text(encoding="utf-8")),
     ]
     for entry in sorted((ROOT / "licenses").glob("*.txt")):
@@ -32,13 +37,15 @@ def contents():
                  "emoji/Mona-OFL.txt", "emoji/Noto-Emoji-OFL.txt", "emoji/Unicode-LICENSE.txt"]:
         entries += ["VioletOS fonts/" + name, clean((fonts / name).read_text(encoding="utf-8"))]
 
-    for pkg in sorted(meta["packages"], key=lambda p: (p["name"], p["version"])):
+    for pkg in sorted(packages(), key=lambda p: (p["name"], p["version"])):
         name, version = pkg["name"], pkg["version"]
         if name in ("violetsky", "violet"):
             continue
         license_id = pkg["license"]
         folder = Path(pkg["manifest_path"]).parent
-        if name == "ring":
+        if name in ("symphonia-core", "symphonia-codec-aac") and license_id == "MPL-2.0":
+            selected = []  # The complete license appears once above.
+        elif name == "ring":
             selected = ["LICENSE", "LICENSE-other-bits", "LICENSE-BoringSSL"]
         elif name == "unicode-ident":
             selected = ["LICENSE-MIT", "LICENSE-UNICODE"]

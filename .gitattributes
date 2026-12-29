@@ -1,4 +1,9 @@
 *.sh text eol=lf
+*.ttf binary
+*.toml text eol=lf
+*.yml text eol=lf
+Cargo.lock text eol=lf
+manifest.txt text eol=lf
 *.rs text eol=lf
 *.py text eol=lf
 *.ufz binary

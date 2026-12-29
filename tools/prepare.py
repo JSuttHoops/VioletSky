@@ -8,12 +8,11 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
-SDK = BUILD / "sdk"
-REF = "99c37e251984cb8493636fa93b1cf7a61e081bf2"
+REF = "48a9ac79143ab8601586094563d27fc6f0e1bc88"
+SDK = BUILD / f"sdk-{REF[:12]}"
 SOURCE = "https://github.com/Immortal-Protocols/VioletOS.git"
 FILES = ["apps/lib/violet", "targets/moto-g-pure/credential.rs", "LICENSE"]
-TOOLS = ["tools/relro_seal.rs", "tools/elf_check.py", "tools/vbundle.py",
-         "apps/open/ladybird/src/ffshim.c"]
+TOOLS = ["tools/relro_seal.rs", "tools/elf_check.py", "tools/vbundle.py"]
 
 
 def git(repo, *args):
@@ -23,11 +22,11 @@ def git(repo, *args):
 def sdk():
     stamp = SDK / ".revision"
     if SDK.exists() and (not stamp.is_file() or stamp.read_text().strip() != REF):
-        raise SystemExit("Move the generated build/sdk directory aside and run tools/prepare.py again.")
+        raise SystemExit("The generated SDK directory has an unexpected revision.")
     if all((SDK / item).exists() for item in FILES + TOOLS):
         return
     if SDK.exists() and not all((SDK / item).exists() for item in FILES):
-        raise SystemExit("The SDK is incomplete. Move build/sdk aside and run again.")
+        raise SystemExit("The generated SDK directory is incomplete. Move it aside and run again.")
     wanted = TOOLS if SDK.exists() else FILES + TOOLS
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         stage = Path(tmp)

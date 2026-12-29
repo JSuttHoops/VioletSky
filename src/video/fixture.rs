@@ -3,11 +3,7 @@ use crate::http::{Reply, Request, Result, Transport, INVALID};
 pub struct Patterns;
 macro_rules! clip {
     ($file:literal) => {
-        include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/build/video-fixture/",
-            $file
-        ))
+        include_bytes!(concat!("../../build/video-fixture/", $file))
     };
 }
 impl Transport for Patterns {

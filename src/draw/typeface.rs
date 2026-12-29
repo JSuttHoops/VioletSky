@@ -6,9 +6,9 @@ use fontdue::{Font, FontSettings, Metrics};
 use std::collections::HashMap;
 
 const FACES: [&[u8]; 3] = [
-    include_bytes!("../../build/sdk/apps/lib/violet/fonts/faceplate/Inter-Regular.ttf"),
-    include_bytes!("../../build/sdk/apps/lib/violet/fonts/faceplate/Inter-Medium.ttf"),
-    include_bytes!("../../build/sdk/apps/lib/violet/fonts/faceplate/GeistMono-Regular.ttf"),
+    include_bytes!("../assets/Inter-Regular.ttf"),
+    include_bytes!("../assets/Inter-Medium.ttf"),
+    include_bytes!("../assets/GeistMono-Regular.ttf"),
 ];
 const MASK_BUDGET: usize = 1536 * 1024;
 const MAX_GLYPHS: usize = 3072;
@@ -104,7 +104,7 @@ impl Fallback {
         if base >= 256 {
             return None;
         }
-        let bytes = include_bytes!("../../assets/bmp.ufz");
+        let bytes = include_bytes!("../assets/bmp.ufz");
         if !self.pages.iter().any(|(page, _)| *page == base) {
             let offset =
                 |i: usize| u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap()) as usize;

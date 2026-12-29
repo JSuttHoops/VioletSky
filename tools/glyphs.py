@@ -26,7 +26,7 @@ for i, data in enumerate(pages):
     struct.pack_into("<I", result, i * 4, len(result))
     result.extend(zlib.compress(data, 9))
 struct.pack_into("<I", result, 256 * 4, len(result))
-dest = Path(__file__).resolve().parents[1] / "assets" / "bmp.ufz"
+dest = Path(__file__).resolve().parents[1] / "src" / "assets" / "bmp.ufz"
 dest.parent.mkdir(exist_ok=True)
 dest.write_bytes(result)
 print(len(result), "bytes")
