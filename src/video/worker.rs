@@ -103,11 +103,12 @@ impl Prepared {
 // Demand-fetch the current segment, then keep at most one segment ahead.
 enum Task {
     Fetch(usize),
-    Release(Prepared),
+    // Keep the decoder in place as it moves between the two workers.
+    Release(Box<Prepared>),
 }
 struct Queue {
     ask: mpsc::Sender<Task>,
-    ready: mpsc::Receiver<(usize, Result<Prepared>)>,
+    ready: mpsc::Receiver<(usize, Result<Box<Prepared>>)>,
     waiting: Option<usize>,
 }
 impl Queue {
@@ -148,7 +149,7 @@ impl Queue {
                             if state.stop.load(Relaxed) {
                                 return Err(UNAVAILABLE);
                             }
-                            Prepared::open(data)
+                            Prepared::open(data).map(Box::new)
                         });
                     if state.stop.load(Relaxed) || finished.send((index, prepared)).is_err() {
                         break;
@@ -169,7 +170,7 @@ impl Queue {
         }
         Ok(())
     }
-    fn load(&mut self, index: usize, state: &Shared) -> Result<Option<Prepared>> {
+    fn load(&mut self, index: usize, state: &Shared) -> Result<Option<Box<Prepared>>> {
         let start = Instant::now();
         loop {
             if interrupted(state) {

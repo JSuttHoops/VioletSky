@@ -75,4 +75,45 @@ jobs:
         working-directory: VioletOS
         run: |
           test "$GITHUB_REF_TYPE" = tag
-          python3 tools/store_build.py verify "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+          python3 tools/store_build.py verify "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" > ../verified.json
+          cat ../verified.json
+
+      - name: Compare the account-preserving Store download with the verified ELF
+        if: inputs.operation == 'verify'
+        working-directory: VioletOS
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, tempfile, urllib.request
+          from tools.vbundle import pack_bundle
+          evidence = json.loads(pathlib.Path("../verified.json").read_bytes())
+          if evidence["docker"]["source_commit"] != os.environ["GITHUB_SHA"]:
+              raise SystemExit("Tag changed")
+          def download(name, limit):
+              url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{os.environ['GITHUB_REF_NAME']}/{name}"
+              with urllib.request.urlopen(url, timeout=90) as response:
+                  data = response.read(limit + 1)
+              if len(data) > limit:
+                  raise SystemExit(f"Unexpected size of {name}")
+              return data
+          elf = download("violetsky-violet-aarch64.elf", 8 << 20)
+          if hashlib.sha256(elf).hexdigest() != evidence["sha256"] or not elf.endswith(b"VMF1"):
+              raise SystemExit("ELF changed or has no permissions")
+          end = len(elf) - 6
+          start = end - int.from_bytes(elf[-6:-4], "little")
+          with tempfile.TemporaryDirectory() as temp:
+              root = pathlib.Path(temp)
+              exe = root / "bin/violetsky"
+              exe.parent.mkdir()
+              exe.write_bytes(elf[:start])
+              exe.chmod(0o755)
+              rebuilt = pack_bundle(root, "bin/violetsky", elf[start:end].decode(), chunked=True)
+          if rebuilt != download("violetsky-aarch64.vbdl", len(rebuilt)):
+              raise SystemExit("Bundle differs from the verified program and permissions")
+          digest = hashlib.sha256(rebuilt).hexdigest()
+          if json.loads(download("violet-install.json", 4096)) != {
+              "schema": 1, "package": "violetsky", "update_policy": "credential-migration",
+              "artifact_sha256": digest, "credential_slots": ["account"],
+          }:
+              raise SystemExit("Update policy mismatch")
+          print(f"Verified bundle and credential policy. SHA-256 {digest}")
+          PY

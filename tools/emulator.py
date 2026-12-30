@@ -1,4 +1,4 @@
-"""Install the exact ELF, including serve: apps, in the local vdev emulator."""
+"""Install a native bundle with its permissions in the local vdev emulator."""
 from pathlib import Path
 import argparse
 import base64
@@ -10,22 +10,21 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent.parent))
 from vdev.rpc import request
 from vdev.checks import wait_for, run_app
-from build import STORE_ASSET, check_variant
+from build import STORE_ASSET
+from bundle import pack
 
 NAME = "violetsky"
 
 
 def install(path):
-    program = path.read_bytes()
-    check_variant(program, path.parent.name)
+    program = pack(path.read_bytes(), path.parent.name)
     receipt = request("install", name=NAME, title="VioletSky",
                       data=base64.b64encode(program).decode())
     if receipt.get("name") != NAME or receipt.get("bytes") != len(program):
         raise RuntimeError("The installation receipt did not match the build.")
     print(json.dumps(receipt))
-    if receipt.get("persisted") is False:
-        print("VioletOS loaded this install into memory only. Check guest storage "
-              "before relying on saved settings or using a live account.", file=sys.stderr)
+    if not receipt.get("persisted"):
+        raise RuntimeError("Preview did not save this bundle. Check guest storage and firmware.")
     run_app(NAME)
 
 

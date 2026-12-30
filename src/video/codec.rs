@@ -5,7 +5,7 @@ mod picture;
 mod sound;
 mod ts;
 
-use super::playlist::{FORMAT, MAX_SEGMENT};
+use super::playlist::{FORMAT, MAX_INIT, MAX_SEGMENT};
 use crate::{http::Result, image::Photo};
 use picture::{Picture, Video};
 use sound::{AudioFormat, Sound};
@@ -85,7 +85,7 @@ pub(super) struct Decoder {
 
 impl Decoder {
     pub fn open(src: Vec<u8>) -> Result<Self> {
-        if src.is_empty() || src.len() > MAX_SEGMENT + (512 << 10) {
+        if src.is_empty() || src.len() > MAX_SEGMENT + MAX_INIT {
             return Err(FORMAT);
         }
         let mut tracks = if src[0] == 0x47 {

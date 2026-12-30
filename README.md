@@ -6,7 +6,7 @@ VioletSky is a native [Bluesky](https://bsky.app) client for [VioletOS](https://
 
 > **Developer’s note**
 >
-> I’ve tested sign-in, Following, profiles and [video playback](docs/video.md#emulator-results) in the ARM64 VioletOS emulator on Windows. A full reboot brought back the account and loaded new posts without asking for the password again. I’m still waiting for my Violet Phone. If you try VioletSky on yours, [let me know how it goes](https://github.com/JSuttHoops/VioletSky/issues).
+> I’m waiting for my Violet Phone. On Windows I’ve tested VioletSky in the ARM64 VioletOS emulator, including a saved sign-in across a reboot in an earlier build. For v0.1.2 I checked the sign-in controls, permission prompt and [video playback](docs/video.md#emulator-results). If you try it on a phone, [tell me which OS version you used and how it went](https://github.com/JSuttHoops/VioletSky/issues).
 
 ## Install from Violet Store
 
@@ -15,6 +15,12 @@ Open **Store**, search for **VioletSky** by **JSuttHoops** and tap **Get** or **
 Use a current VioletOS build with [credential migration](https://github.com/Immortal-Protocols/VioletOS/blob/main/docs/store-releases.md#credential-bound-updates). Install updates through Store so it can verify the publisher and transfer your saved sign-in. Removing the app deletes local drafts, themes and sessions.
 
 [Latest release](https://github.com/JSuttHoops/VioletSky/releases/latest) · [Account access](docs/accounts.md) · [Custom themes](#custom-themes)
+
+### What changed in v0.1.2
+
+VioletSky now builds with the [Violet Store Docker workflow](https://github.com/Immortal-Protocols/VioletOS/blob/48a9ac79143ab8601586094563d27fc6f0e1bc88/docs/store-releases.md#store-verification). The player uses Rust decoders for H.264 and AAC. Videos still play inline, start muted and expand on tap.
+
+The [release](https://github.com/JSuttHoops/VioletSky/releases/tag/v0.1.2) includes the tagged source, the ARM64 ELF and `violet-build.json` for anyone who wants to [reproduce the build](CONTRIBUTING.md#verify-a-published-release). Store uses a native bundle containing that program and its permissions to support saved sign-ins across updates. VioletOS maintainers review releases separately.
 
 ## Sign in
 
@@ -89,23 +95,21 @@ Choose **Import** to preview a theme from Violet Agent or enter JSON. You can al
 
 ## Build and run on Windows
 
-Install Rust stable, Python 3.12 or newer, Git and Docker Desktop with Linux containers. Docker builds the video decoder. Run these commands from the repository root.
+Install Rust stable, Python 3.12 or newer and Git. From the app folder, run
 
 ```powershell
 rustup target add aarch64-unknown-linux-musl
 python tools/prepare.py
-cargo test --locked --all-features --all-targets
+python tools/dev.py test --all-features --all-targets
 python tools/build.py
 ```
 
-If you prepared an older SDK, move the generated `build/sdk` directory aside and rerun `python tools/prepare.py` before testing.
+The root manifest belongs to the Store workspace. `tools/dev.py` prepares a local workspace using the same sources and lockfile. The Windows build uses [VioletOS 48a9ac7](https://github.com/Immortal-Protocols/VioletOS/tree/48a9ac79143ab8601586094563d27fc6f0e1bc88) and Zig 0.14.1. For an existing checkout or toolchain, set `VIOLETOS_SRC` or `VIOLETSKY_ZIG`.
 
-The build uses a [pinned VioletOS SDK](https://github.com/Immortal-Protocols/VioletOS/tree/99c37e251984cb8493636fa93b1cf7a61e081bf2) and Zig 0.14.1. It checks the permissions and size of `build/release/violetsky-aarch64.elf`. To reuse a local checkout or toolchain, set `VIOLETOS_SRC` or `VIOLETSKY_ZIG`.
-
-For the Windows emulator, place this repository under `apps/violetsky` in a prepared VioletOS development workspace. Start the emulator, then run `python tools/emulator.py` from the app folder. Check that the install reports `"persisted": true` before signing in. Keep the same app identity across updates so the vault can reopen your session.
+For a local emulator, place this repository under `apps/violetsky` in a prepared vdev workspace. Start a **disposable** emulator and run `python tools/emulator.py --test` from the app folder. It packages the development executable with its permissions and checks the sign-in screen. Keep personal accounts on the Store installation.
 
 ## License
 
-VioletSky is available under the [MIT License](LICENSE). The [video player](docs/video.md#ffmpeg-source-and-relinking) uses FFmpeg under the LGPL 2.1 or later. Each [release](https://github.com/JSuttHoops/VioletSky/releases/latest) includes the matching FFmpeg source and notices.
+[VioletSky is MIT licensed](LICENSE). The [release notices](THIRD_PARTY.txt) cover third-party fonts and libraries. The notices archive includes the original [MPL-2.0](licenses/MPL-2.0.txt) source packages for Symphonia.
 
-[Development and testing](CONTRIBUTING.md) · [Design references](docs/design.md) · [Third-party notices](THIRD_PARTY.txt)
+[Development and testing](CONTRIBUTING.md) · [Design references](docs/design.md) · [Video support](docs/video.md)

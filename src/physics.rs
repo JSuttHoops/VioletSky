@@ -8,7 +8,7 @@ pub mod scroll;
 
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 use violet::faceplate::{tokens, window, SCALE};
-#[cfg(not(all(target_os="linux",target_arch="aarch64")))]
+#[cfg(not(all(target_os = "linux", target_arch = "aarch64")))]
 mod tokens {
     // Mirror only the gesture constants needed in host tests.
     pub mod gesture {

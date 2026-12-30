@@ -10,7 +10,8 @@ import json
 import threading
 import time
 
-from build import STORE_ASSET, check_variant
+from build import STORE_ASSET
+import bundle
 from playback import APP, ROOT, guest_profile, guest_session, until
 from emulator_keyboard import KEYS
 
@@ -21,9 +22,7 @@ LANDSCAPES = "https://bsky.app/profile/bluesky.photography/feed/landscapes"
 
 def open_app(link, flavor):
     elf = (ROOT / "build" / flavor / STORE_ASSET).read_bytes()
-    check_variant(elf, flavor)
-    if link.install(APP, "VioletSky", elf)["bytes"] != len(elf):
-        raise OSError("Incomplete install")
+    bundle.install(link, bundle.pack(elf, flavor))
     link.command(5, APP)
     until(lambda: link.command(2).get("fg") == APP, "App did not start")
     until(lambda: link.guest.frame()[1].getpixel((171, 1242)) == (180, 153, 255),

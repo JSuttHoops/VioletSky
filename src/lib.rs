@@ -1,4 +1,7 @@
 //! Portable Bluesky client and native VioletOS interface.
+// Store v1 rejects a manifest [features] table. The local test manifest
+// declares both preview features and checks their spelling in debug builds.
+#![cfg_attr(not(debug_assertions), allow(unexpected_cfgs))]
 pub mod api;
 pub mod app;
 pub mod auth;

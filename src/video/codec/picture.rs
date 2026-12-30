@@ -14,7 +14,7 @@ struct Matrix {
     hd: bool,
 }
 pub(super) struct Picture {
-    pub frame: Frame,
+    frame: Frame,
     matrix: Matrix,
 }
 pub(super) struct Video {

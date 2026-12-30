@@ -35,6 +35,20 @@ def generate():
             "index.m3u8",
         ], cwd=out, check=True)
 
+    # Short additional host-only samples. Exercise portrait cropping,
+    # multiple slices, mono resampling and the no-audio path.
+    for name in ["mono", "silent"]:
+        file = DEST / f"{name}.ts"
+        if file.is_file() and file.stat().st_mtime_ns > Path(__file__).stat().st_mtime_ns:
+            continue
+        audio = (["-f", "lavfi", "-i", "anoisesrc=r=44100:d=1:a=0.15:seed=43",
+                  "-ac", "1", "-c:a", "aac", "-b:a", "48k"] if name == "mono" else ["-an"])
+        subprocess.run([
+            "ffmpeg", "-hide_banner", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=240x426:rate=30:duration=1",
+            *audio, "-c:v", "libx264", "-x264-params", "slices=3", "-f", "mpegts", file,
+        ], check=True)
+
 
 if __name__ == "__main__":
     generate()

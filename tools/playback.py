@@ -15,7 +15,8 @@ import threading
 import time
 from types import SimpleNamespace
 
-from build import STORE_ASSET, check_variant
+from build import STORE_ASSET
+import bundle
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent.parent))
@@ -160,11 +161,8 @@ class Trace:
 
 def test(link):
     program = (ROOT / "build/fixtures" / STORE_ASSET).read_bytes()
-    check_variant(program, "fixtures")
     print("Installing the offline fixture",flush=True)
-    receipt = link.install(APP, "VioletSky", program)
-    if receipt["bytes"] != len(program):
-        raise ValueError("Invalid install receipt")
+    bundle.install(link, bundle.pack(program, "fixtures"))
     link.command(5, APP)
     until(lambda: link.command(2).get("fg") == APP, "VioletSky did not start")
 

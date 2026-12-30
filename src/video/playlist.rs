@@ -7,7 +7,7 @@ pub const FORMAT: Error = Error("This video format isn’t supported.");
 const SIZE: Error = Error("This video is too large for the player.");
 const MAX_PLAYLIST: usize = 256 << 10;
 pub const MAX_SEGMENT: usize = 6 << 20;
-const MAX_INIT: usize = 512 << 10;
+pub(super) const MAX_INIT: usize = 512 << 10;
 
 pub struct Movie {
     pub segments: Vec<Segment>,

@@ -34,12 +34,15 @@ fn accepts_only_supported_consistent_aac() {
         .is_err());
 }
 
-fn segment(mode: &str, n: usize) -> Vec<u8> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+fn samples() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .join("video-fixture")
-        .join(mode);
+}
+
+fn segment(mode: &str, n: usize) -> Vec<u8> {
+    let path = samples().join(mode);
     let read = |file: String| {
         std::fs::read(path.join(file)).expect("Run python tools/clip.py before the media tests")
     };
@@ -79,7 +82,9 @@ fn plays_both_hls_containers_with_synchronized_audio_and_b_frames() {
                         assert_eq!(pcm.len() % 4, 0);
                         total += pcm.len() / 4;
                         if pcm
-                            .chunks_exact(4)
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
                             .any(|p| i16::from_le_bytes([p[0], p[1]]).unsigned_abs() > 1200)
                         {
                             pulses.push(pts);
@@ -124,4 +129,64 @@ fn skipping_color_conversion_keeps_reference_frames() {
         }
     }
     panic!("No frame after a skip")
+}
+
+#[test]
+#[ignore = "requires the synthetic clips from python tools/clip.py"]
+fn silent_and_mono_portrait_streams_keep_size_and_duration() {
+    for (name, has_audio) in [("mono", true), ("silent", false)] {
+        let src = std::fs::read(samples().join(format!("{name}.ts"))).unwrap();
+        let mut decoder = Decoder::open(src).unwrap();
+        assert_eq!(decoder.has_audio(), has_audio);
+        let mut frames = 0;
+        let mut total = 0;
+        let mut blocks = 0;
+        while let Some((_, data)) = decoder.next(false).unwrap() {
+            match data {
+                Data::Video(photo) => {
+                    assert_eq!((photo.w, photo.h), (240, 426));
+                    frames += 1;
+                }
+                Data::Audio(pcm) => {
+                    let (stereo, tail) = pcm.as_chunks::<4>();
+                    assert!(tail.is_empty());
+                    assert!(stereo.iter().all(|x| x[..2] == x[2..]));
+                    total += stereo.len();
+                    blocks += 1;
+                }
+                Data::Skipped => panic!("unexpected skip"),
+            }
+        }
+        assert_eq!(frames, 30);
+        assert_eq!(blocks > 0, has_audio);
+        assert_eq!(total, (blocks * 1024_usize * 48000).div_ceil(44100));
+    }
+}
+
+#[test]
+#[ignore = "requires the synthetic clips from python tools/clip.py"]
+fn rejects_truncated_media_and_invalid_transport_sequences() {
+    let mut stream = segment("mpegts", 0);
+    stream.pop();
+    assert!(Decoder::open(stream).is_err());
+    let mut mp4 = segment("fmp4", 0);
+    mp4.pop();
+    assert!(Decoder::open(mp4).is_err());
+    let mut stream = segment("mpegts", 0);
+    let first = stream
+        .as_chunks::<188>()
+        .0
+        .iter()
+        .position(|p| p.windows(4).any(|x| x == [0, 0, 1, 0xe0]))
+        .unwrap();
+    let start = first * 188;
+    let pid = (stream[start + 1] & 31, stream[start + 2]);
+    let next = stream[start + 188..]
+        .as_chunks_mut::<188>()
+        .0
+        .iter_mut()
+        .find(|p| (p[1] & 31, p[2]) == pid && p[3] & 16 != 0)
+        .unwrap();
+    next[3] ^= 8;
+    assert!(Decoder::open(stream).is_err());
 }

@@ -33,7 +33,7 @@ A `.theme` file is plain UTF-8 JSON. Try [Tidepool](../themes/tidepool.theme), [
 After [preparing the SDK](../README.md#build-and-run-on-windows), run the same validation as the app. On success this prints the compact JSON encoded as hexadecimal for the Agent. It sends nothing.
 
 ```sh
-cargo run --quiet --locked --example theme -- themes/tidepool.theme
+python tools/dev.py run --quiet --example theme -- themes/tidepool.theme
 ```
 
 ## Send with Violet Agent
