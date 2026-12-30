@@ -111,6 +111,9 @@ fn system_appearance() -> crate::app::SystemAppearance {
 }
 
 pub fn run() -> io::Result<()> {
+    // Studio otherwise presents a light appearance to apps by default.
+    // Register before Screen::open or the first cached Faceplate look.
+    violet::faceplate::look::dark_too();
     let start = Instant::now();
     let mut screen = Screen::open()?;
     let events = violet::events()?;
